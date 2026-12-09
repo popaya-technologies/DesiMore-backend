@@ -199,7 +199,7 @@ export const CategoryController = {
   //Get all Categories (public)
   getCategories: async (req: Request, res: Response) => {
     try {
-      const { active, page = "1", limit = "10" } = req.query;
+      const { active, search: q, page = "1", limit = "10" } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
 
@@ -210,6 +210,19 @@ export const CategoryController = {
 
       if (active === "true") {
         qb.where("category.isActive = :isActive", { isActive: true });
+      }
+      const searchTerm = typeof q === "string" ? q.trim() : "";
+      // if (searchTerm) {
+      //   qb.andWhere(
+      //     "(category.name ILIKE :q OR parentCategory.name ILIKE :q)",
+      //     { q: `%${searchTerm}%` },
+      //   );
+      // }
+      if (searchTerm) {
+        qb.andWhere(
+          "(category.name ILIKE :q)",
+          { q: `%${searchTerm}%` },
+        );
       }
 
       const [categories, total] = await qb
@@ -234,10 +247,48 @@ export const CategoryController = {
     }
   },
 
+  searchCategories: async (req: Request, res: Response) => {
+    const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    if (!q) {
+      res.status(400).json({ message: "Query parameter search is required" });
+      return;
+    }
+
+    try {
+      const { page = "1", limit = "10" } = req.query;
+      const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+      const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+
+      const [categories, total] = await categoryRepository
+        .createQueryBuilder("category")
+        .leftJoinAndSelect("category.parentCategory", "parentCategory")
+        .where("category.name ILIKE :q", { q: `%${q}%` })
+        .andWhere("category.isActive = :active", { active: true })
+        .orderBy("category.displayOrder", "ASC")
+        .addOrderBy("category.id", "ASC")
+        .skip((currentPage - 1) * take)
+        .take(take)
+        .getManyAndCount();
+
+      res.status(200).json({
+        data: categories,
+        meta: {
+          total,
+          page: currentPage,
+          limit: take,
+          totalPages: Math.ceil(total / take),
+        },
+      });
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  },
+
   //Get all Categories (admin - includes empty categories)
   getAllCategoriesAdmin: async (req: Request, res: Response) => {
     try {
-      const { active, page = "1", limit = "10" } = req.query;
+      const { active, page = "1", limit = "10", search: q } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
 
@@ -247,6 +298,10 @@ export const CategoryController = {
 
       if (active === "true") {
         qb.where("category.isActive = :isActive", { isActive: true });
+      }
+
+      if (q && typeof q === "string" && q.trim()) {
+        qb.andWhere("category.name ILIKE :q or parentCategory.name ILIKE :q", { q: `%${q.trim()}%` });
       }
 
       const [categories, total] = await qb

@@ -10,18 +10,24 @@ import { Order, PaymentStatus } from "../entities/order.entity";
 import { DownloadDto } from "../dto/product.dto";
 import { validateAssetUrl } from "../services/product.service";
 import { ApiError, respondError } from "../utils/api-error";
+import { ILike } from "typeorm";
 export const DOWNLOAD_DIR = path.resolve(
   process.cwd(),
   process.env.DOWNLOAD_DIR || "private-downloads",
 );
 export const DownloadController = {
-  list: async (_req: Request, res: Response) => {
+  list: async (req: Request, res: Response) => {
     try {
-      res.json(
-        await AppDataSource.getRepository(Download).find({
+      const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
+      const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
+      const [downloads, total] = await AppDataSource.getRepository(Download).findAndCount({
+          where: q ? { name: ILike(`%${q}%`) } : undefined,
           order: { name: "ASC" },
-        }),
-      );
+          skip: (page - 1) * limit,
+          take: limit,
+        });
+      res.json({ data: downloads, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
     } catch (error) {
       respondError(res, error);
     }

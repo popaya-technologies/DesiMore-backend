@@ -18,6 +18,7 @@ import { clearTokens, setTokens } from "../utils/helper";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
 import { RBACService } from "../services/rbac.service";
+import { Brackets } from "typeorm";
 
 const userRepository = AppDataSource.getRepository(User);
 const systemUserRepository = AppDataSource.getRepository(SystemUser);
@@ -560,24 +561,25 @@ export const AuthController = {
           ? req.query.userRole.trim().toLowerCase()
           : "";
 
-      const users = await userRepository.find({
-        where: role ? { userRole: role } : undefined,
-        select: [
-          "id",
-          "firstname",
-          "lastname",
-          "email",
-          "avatar",
-          "userRole",
-          "createdAt",
-          "updatedAt",
-        ],
-        order: {
-          createdAt: "DESC",
-        },
-      });
-
-      res.status(200).json(users);
+      const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
+      const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
+      const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const qb = userRepository.createQueryBuilder("user").select([
+        "user.id",
+        "user.firstname",
+        "user.lastname",
+        "user.email",
+        "user.avatar",
+        "user.userRole",
+        "user.createdAt",
+        "user.updatedAt",
+      ]);
+      if (role) qb.andWhere("user.userRole = :role", { role });
+      if (search) {
+        qb.andWhere(new Brackets((sub) => sub.where("user.firstname ILIKE :search", { search: `%${search}%` }).orWhere("user.lastname ILIKE :search").orWhere("user.email ILIKE :search").orWhere("user.username ILIKE :search")));
+      }
+      const [users, total] = await qb.orderBy("user.createdAt", "DESC").skip((page - 1) * limit).take(limit).getManyAndCount();
+      res.status(200).json({ data: users, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
     } catch (error) {
       console.error(error);
       res.status(500).json({

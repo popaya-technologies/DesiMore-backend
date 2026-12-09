@@ -14,7 +14,7 @@ import {
 } from "../dto/order.dto";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
-import { Between } from "typeorm";
+import { Between, ILike } from "typeorm";
 import { OrderHistory } from "../entities/cancelled-order.entity";
 import { sendEmail } from "../utils/email";
 
@@ -80,9 +80,11 @@ export const OrderController = {
   // Admin: Get all users' orders
   adminGetAllOrders: async (req: Request, res: Response) => {
     try {
-      const { page = 1, limit = 10, status, from, to } = req.query;
+      const { page = 1, limit = 10, status, from, to, search: q } = req.query;
 
-      const skip = (parseInt(page as string) - 1) * parseInt(limit as string);
+      const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+      const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+      const skip = (currentPage - 1) * take;
       const where: any = {};
       if (status) {
         where.status = status;
@@ -91,22 +93,25 @@ export const OrderController = {
       if (dateRange) {
         where.createdAt = dateRange;
       }
+      if (typeof q === "string" && q.trim()) {
+        where.orderNumber = ILike(`%${q.trim()}%`);
+      }
 
       const [orders, total] = await orderRepository.findAndCount({
         where,
         relations: ["items", "user"],
         order: { createdAt: "DESC" },
         skip,
-        take: parseInt(limit as string),
+        take,
       });
 
       res.status(200).json({
         orders,
         pagination: {
           total,
-          page: parseInt(page as string),
-          limit: parseInt(limit as string),
-          totalPages: Math.ceil(total / parseInt(limit as string)),
+          page: currentPage,
+          limit: take,
+          totalPages: Math.ceil(total / take),
         },
       });
     } catch (error) {

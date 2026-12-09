@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import { validate } from "class-validator";
+import { Brackets } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { Review } from "../entities/review.entity";
 import { Product } from "../entities/product.entity";
@@ -131,10 +132,7 @@ export class ReviewController {
         1,
       );
 
-      const search =
-        typeof req.query.search === "string"
-          ? req.query.search.trim()
-          : "";
+      const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
 
       const skip = (page - 1) * limit;
 
@@ -146,13 +144,22 @@ export class ReviewController {
         .skip(skip)
         .take(limit);
 
-      if (search) {
-        queryBuilder.where(
-          "review.author ILIKE :search OR review.text ILIKE :search",
-          {
-            search: `%${search}%`,
-          },
-        );
+      if (q) {
+        const normalized = q.toLowerCase();
+        queryBuilder.where(new Brackets((where) => {
+          where
+            .where("review.author ILIKE :q", { q: `%${q}%` })
+            .orWhere("review.text ILIKE :q", { q: `%${q}%` })
+            .orWhere("product.title ILIKE :q", { q: `%${q}%` })
+            .orWhere("CAST(review.dateAdded AS text) ILIKE :q", { q: `%${q}%` })
+            .orWhere("CAST(review.isActive AS text) ILIKE :q", { q: `%${q}%` })
+            .orWhere(":activeStatus = true AND review.isActive = true", {
+              activeStatus: ["active", "approved", "true"].includes(normalized),
+            })
+            .orWhere(":inactiveStatus = true AND review.isActive = false", {
+              inactiveStatus: ["inactive", "pending", "false"].includes(normalized),
+            });
+        }));
       }
 
       const [reviews, total] =

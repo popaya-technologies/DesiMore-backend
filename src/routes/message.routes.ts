@@ -38,5 +38,7 @@ router.delete(
 );
 
 router.get("/:key", MessageController.getMessageByKey);
+router.put("/:key", ...staffWrite, MessageController.updateMessage);
+router.delete("/:key", ...staffWrite, MessageController.deleteMessage);
 
 export default router;

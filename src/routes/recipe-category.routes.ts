@@ -7,6 +7,7 @@ import { checkPermission } from "../middlewares/rbac.middleware";
 const router = Router();
 
 router.get("/public", RecipeCategoryController.publicList);
+router.get("/search", RecipeCategoryController.searchCategories);
 
 router.get(
   "/",

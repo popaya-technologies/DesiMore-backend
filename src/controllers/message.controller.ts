@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { In } from "typeorm";
+import { ILike, In } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { Message } from "../entities/message.entity";
 import { Product } from "../entities/product.entity";
@@ -73,6 +73,55 @@ export const MessageController = {
     }
   },
 
+  updateMessage: async (req: Request, res: Response) => {
+    try {
+      const { key } = req.params;
+      const dto = plainToInstance(UpsertMessageDto, {
+        key,
+        message: req.body?.message,
+      });
+      const errors = await validate(dto, VALIDATION_OPTIONS);
+      if (errors.length > 0) {
+        res.status(400).json({ errors });
+        return;
+      }
+
+      const result = await messageRepository
+        .createQueryBuilder()
+        .update()
+        .set({ message: dto.message })
+        .where({ key })
+        .returning("*")
+        .execute();
+
+      if (!result.affected) {
+        res.status(404).json({ message: "Message not found" });
+        return;
+      }
+
+      res.status(200).json(result.raw[0]);
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  },
+
+  deleteMessage: async (req: Request, res: Response) => {
+    try {
+      const { key } = req.params;
+      const result = await messageRepository.delete({ key });
+      if (!result.affected) {
+        res.status(404).json({ message: "Message not found" });
+        return;
+      }
+
+      res.status(204).send();
+    } catch (error) {
+      console.error(error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  },
+
   getMessageByKey: async (req: Request, res: Response) => {
     try {
       const { key } = req.params;
@@ -93,12 +142,18 @@ export const MessageController = {
   },
 
   // Get all messages (public)
-  getAllMessages: async (_req: Request, res: Response) => {
+  getAllMessages: async (req: Request, res: Response) => {
     try {
-      const messages = await messageRepository.find({
+      const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
+      const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
+      const [messages, total] = await messageRepository.findAndCount({
+        where: q ? [{ key: ILike(`%${q}%`) }, { message: ILike(`%${q}%`) }] : undefined,
         order: { createdAt: "DESC" },
+        skip: (page - 1) * limit,
+        take: limit,
       });
-      res.status(200).json(messages);
+      res.status(200).json({ data: messages, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });

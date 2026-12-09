@@ -3,6 +3,7 @@ import { AppDataSource } from "../data-source";
 import { Brand } from "../entities/brand.entity";
 import { CreateBrandDto, UpdateBrandDto } from "../dto/brand.dto";
 import { validate } from "class-validator";
+import { ILike } from "typeorm";
 
 const brandRepository = AppDataSource.getRepository(Brand);
 
@@ -66,16 +67,22 @@ export const BrandController = {
     }
   },
 
-  getBrands: async (_req: Request, res: Response) => {
+  getBrands: async (req: Request, res: Response) => {
     try {
-      const brands = await brandRepository.find({
+      const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
+      const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
+      const [brands, total] = await brandRepository.findAndCount({
+        where: q ? { name: ILike(`%${q}%`) } : undefined,
         order: {
           sortOrder: "ASC",
           createdAt: "DESC",
         },
+        skip: (page - 1) * limit,
+        take: limit,
       });
 
-      res.status(200).json(brands);
+      res.status(200).json({ data: brands, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
     } catch (error) {
       console.error(error);
 

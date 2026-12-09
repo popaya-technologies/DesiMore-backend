@@ -119,12 +119,15 @@ export const ProductController = {
     try {
       const {
         category,
+        search: q,
         active,
         page = "1",
         limit = "10",
         minPrice,
         maxPrice,
         sort,
+        outOfStockStatus,
+        status,
       } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
@@ -145,9 +148,25 @@ export const ProductController = {
           .andWhere("category.id = :categoryId", { categoryId: category });
       }
 
+      if(q && typeof q === "string" && q.trim()) {
+        baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%`});
+      }
+
       if (active === "true") {
         baseQuery.andWhere("product.isActive = :isActive", {
           isActive: true,
+        });
+      }
+
+      const requestedStockStatus =
+        typeof outOfStockStatus === "string"
+          ? outOfStockStatus.trim()
+          : typeof status === "string"
+            ? status.trim()
+            : "";
+      if (requestedStockStatus) {
+        baseQuery.andWhere("product.outOfStockStatus = :outOfStockStatus", {
+          outOfStockStatus: requestedStockStatus,
         });
       }
 
@@ -326,13 +345,13 @@ export const ProductController = {
   // Search products (title/summary/model/tag), paginated
   searchProducts: async (req: Request, res: Response) => {
     try {
-      const q = (req.query.q as string) || "";
+      const q = (req.query.search as string) || "";
       const { page = "1", limit = "10" } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
 
       if (!q.trim()) {
-        res.status(400).json({ message: "Query parameter q is required" });
+        res.status(400).json({ message: "Query parameter search is required" });
         return;
       }
 

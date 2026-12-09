@@ -1,4 +1,5 @@
 import { Request, Response } from "express";
+import { ILike } from "typeorm";
 
 import { AppDataSource } from "../data-source";
 import { RecipeCategory } from "../entities/recipe-category.entity";
@@ -28,6 +29,34 @@ export const RecipeCategoryController = {
       order: { sortOrder: "ASC", name: "ASC" },
     });
     res.json({ data: categories });
+  }),
+  searchCategories: handle(async (req, res) => {
+    const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    if (!q) {
+      throw new ApiError(400, "Query parameter search is required");
+    }
+
+    const { page = "1", limit = "10" } = req.query;
+    const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+    const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+    const [categories, total] = await AppDataSource.getRepository(
+      RecipeCategory,
+    ).findAndCount({
+      where: { name: ILike(`%${q}%`), isActive: true },
+      order: { sortOrder: "ASC", name: "ASC", id: "ASC" },
+      skip: (currentPage - 1) * take,
+      take,
+    });
+
+    res.json({
+      data: categories,
+      meta: {
+        total,
+        page: currentPage,
+        limit: take,
+        totalPages: Math.ceil(total / take),
+      },
+    });
   }),
   create: handle(async (req, res) => {
     const category =
@@ -64,24 +93,30 @@ export const RecipeCategoryController = {
     res.json(category);
   }),
 
-  list: handle(async (_req, res) => {
+  list: handle(async (req, res) => {
     const repository =
       AppDataSource.getRepository(RecipeCategory);
 
-    const categories = await repository.find({
+    const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+    const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
+    const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
+    const [categories, total] = await repository.findAndCount({
+      where: q ? { name: ILike(`%${q}%`) } : undefined,
       order: {
         sortOrder: "ASC",
         name: "ASC",
       },
+      skip: (page - 1) * limit,
+      take: limit,
     });
 
     res.json({
       data: categories,
       meta: {
-        total: categories.length,
-        page: 1,
-        limit: categories.length,
-        totalPages: categories.length ? 1 : 0,
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit),
       },
     });
   }),

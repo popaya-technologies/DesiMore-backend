@@ -7,6 +7,7 @@ import {
   CreateParentCategoryDto,
   UpdateParentCategoryDto,
 } from "../dto/parent-category.dto";
+import { ILike } from "typeorm";
 
 const parentCategoryRepository = AppDataSource.getRepository(ParentCategory);
 const categoryRepository = AppDataSource.getRepository(Category);
@@ -33,13 +34,24 @@ export const ParentCategoryController = {
     }
   },
 
-  getParentCategories: async (_req: Request, res: Response) => {
+  getParentCategories: async (req: Request, res: Response) => {
     try {
-      const parentCategories = await parentCategoryRepository.find({
+      const { search: q, page = "1", limit = "10" } = req.query;
+      const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+      const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+      const skip = (currentPage - 1) * take;
+
+      const [parentCategories, total] = await parentCategoryRepository.findAndCount({
         order: { name: "ASC" },
+        where:
+          q && typeof q === "string" && q.trim()
+            ? { name: ILike(`%${q.trim()}%`) }
+            : {},
+        skip,
+        take,
       });
 
-      res.status(200).json(parentCategories);
+      res.status(200).json({ data: parentCategories, meta: { total, page: currentPage, limit: take, totalPages: Math.ceil(total / take) } });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -110,15 +122,27 @@ export const ParentCategoryController = {
         return;
       }
 
-      const categories = await categoryRepository.find({
-        where: { parentCategoryId: parentCategory.id },
-        relations: ["parentCategory"],
-        order: { displayOrder: "ASC", name: "ASC" },
-      });
+      const { search: q, page = "1", limit = "10" } = req.query;
+      const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+      const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+      const qb = categoryRepository.createQueryBuilder("category")
+        .leftJoinAndSelect("category.parentCategory", "parentCategory")
+        .where("category.parentCategoryId = :parentCategoryId", { parentCategoryId: parentCategory.id });
+      if (typeof q === "string" && q.trim()) {
+        qb.andWhere("category.name ILIKE :q", { q: `%${q.trim()}%` });
+      }
+      const [categories, total] = await qb
+        .orderBy("category.displayOrder", "ASC")
+        .addOrderBy("category.name", "ASC")
+        .skip((currentPage - 1) * take)
+        .take(take)
+        .getManyAndCount();
 
       res.status(200).json({
         parentCategory,
         categories,
+        data: categories,
+        meta: { total, page: currentPage, limit: take, totalPages: Math.ceil(total / take) },
       });
     } catch (error) {
       console.error(error);

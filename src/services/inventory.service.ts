@@ -41,8 +41,12 @@ export const reserveCartInventory = async (
     const product = item.product;
     const productDeducted = wholesale || product.subtractStock !== false;
     if (productDeducted) {
-      if (wholesale) product.wholesaleQuantity -= item.quantity;
-      else product.quantity = String(Number(product.quantity) - item.quantity);
+      if (wholesale) {
+        product.wholesaleQuantity -= item.quantity;
+      } else {
+        product.quantity = String(Number(product.quantity) - item.quantity);
+        product.inStock = Number(product.quantity) > 0;
+      }
     }
     const optionValueIds: string[] = [];
     for (const selection of item.selectedOptions || []) {
@@ -85,7 +89,10 @@ export const releaseInventory = async (
     for (const row of reservations.filter((r) => r.productId === id)) {
       if (row.productDeducted) {
         if (row.wholesale) product.wholesaleQuantity += row.quantity;
-        else product.quantity = String(Number(product.quantity) + row.quantity);
+        else {
+          product.quantity = String(Number(product.quantity) + row.quantity);
+          product.inStock = Number(product.quantity) > 0;
+        }
       }
       for (const option of options)
         for (const value of option.values)

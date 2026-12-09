@@ -1,6 +1,11 @@
 import "reflect-metadata";
 import { DataSource } from "typeorm";
 import * as dotenv from "dotenv";
+import { User } from "./entities/user.entity";
+import { UserRole } from "./entities/user-role.entity";
+import { Order } from "./entities/order.entity";
+import { WholesaleOrderRequest } from "./entities/wholesale-order-request.entity";
+import { Cart } from "./entities/cart.entity";
 
 dotenv.config();
 
@@ -31,7 +36,10 @@ export const AppDataSource = new DataSource({
   synchronize: false,
   logging: ["error"],
 
-  entities: [isProduction ? "dist/entities/**/*.js" : "src/entities/**/*.ts"],
+  // entities: [User, UserRole, Order, WholesaleOrderRequest, Cart],
+  
+  entities: ["src/entities/**/*.ts"],
+  // entities: [isProduction ? "dist/entities/**/*.js" : "src/entities/**/*.ts"],
 
   migrations: [
     isProduction ? "dist/migrations/**/*.js" : "src/migrations/**/*.ts",

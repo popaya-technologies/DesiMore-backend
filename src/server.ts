@@ -7,7 +7,7 @@ import { installErrorLogger } from "./utils/error-logger";
 dotenv.config();
 installErrorLogger();
 
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8000;
 
 // Initialize database and start server
 AppDataSource.initialize()
@@ -20,3 +20,8 @@ AppDataSource.initialize()
   .catch((error) => {
     console.error("Database connection failed", error);
   });
+
+console.log(
+  "Registered entities:",
+  AppDataSource.entityMetadatas.map((e) => e.name),
+);

@@ -9,7 +9,7 @@ import { validate } from "class-validator";
 import { AppDataSource } from "../data-source";
 import { WholesaleOrderRequest } from "../entities/wholesale-order-request.entity";
 import { UpdateWholesaleOrderRequestStatusDto } from "../dto/wholesale-order.dto";
-import { Between } from "typeorm";
+import { Between, ILike } from "typeorm";
 
 const wholesaleOrderRequestRepository = AppDataSource.getRepository(
   WholesaleOrderRequest,
@@ -97,7 +97,7 @@ export const WholesaleOrderController = {
 
   getMyRequests: async (req: Request, res: Response) => {
     try {
-      const { status, from, to, page = "1", limit = "10" } = req.query;
+      const { status, from, to, search: q, page = "1", limit = "10" } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
       const where: any = { userId: req.user.id };
@@ -107,6 +107,9 @@ export const WholesaleOrderController = {
       const dateRange = buildDateRange(from, to);
       if (dateRange) {
         where.createdAt = dateRange;
+      }
+      if (typeof q === "string" && q.trim()) {
+        where.requestNumber = ILike(`%${q.trim()}%`);
       }
 
       const [requests, total] =
@@ -137,7 +140,7 @@ export const WholesaleOrderController = {
 
   getAllRequests: async (req: Request, res: Response) => {
     try {
-      const { status, from, to, page = "1", limit = "10" } = req.query;
+      const { status, from, to, search: q, page = "1", limit = "10" } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
       const where: any = {};
@@ -147,6 +150,9 @@ export const WholesaleOrderController = {
       const dateRange = buildDateRange(from, to);
       if (dateRange) {
         where.createdAt = dateRange;
+      }
+      if (typeof q === "string" && q.trim()) {
+        where.requestNumber = ILike(`%${q.trim()}%`);
       }
 
       const [requests, total] =

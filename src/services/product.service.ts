@@ -491,6 +491,8 @@ export const saveProduct = async (
     if (!product) throw new ApiError(404, "Product not found");
     for (const key of scalars)
       if (dto[key] !== undefined) (product as any)[key] = dto[key];
+    if ((!id || dto.quantity !== undefined) && dto.inStock === undefined)
+      product.inStock = Number(product.quantity) > 0;
     for (const [key, kind] of [
       ["weightClass", "weight"],
       ["wholesaleWeightClass", "weight"],
