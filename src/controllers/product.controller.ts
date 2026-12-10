@@ -1,7 +1,7 @@
 import { Request, Response } from "express";
 import { AppDataSource } from "../data-source";
 import { Product } from "../entities/product.entity";
-import { Brackets, In } from "typeorm";
+import { And, Brackets, In, LessThanOrEqual, MoreThanOrEqual, Raw } from "typeorm";
 import { Category } from "../entities/category.entity";
 import * as XLSX from "xlsx";
 import {
@@ -13,10 +13,7 @@ import {
   attachProductSeoKeywords,
 } from "../services/product.service";
 import { respondError } from "../utils/api-error";
-import {
-  OPTION_TYPES,
-  CUSTOMER_GROUPS,
-} from "../dto/product.dto";
+import { OPTION_TYPES, CUSTOMER_GROUPS } from "../dto/product.dto";
 import { LengthClass } from "../entities/length-class.entity";
 import { StockStatus } from "../entities/stock-status.entity";
 import { TaxClass } from "../entities/tax-class.entity";
@@ -70,21 +67,22 @@ export const ProductController = {
 
   getFormOptions: async (_req: Request, res: Response) => {
     try {
-      const [stockStatuses, taxClasses, lengthClasses, weightClasses] = await Promise.all([
-        AppDataSource.getRepository(StockStatus).find({
-          order: { name: "ASC" },
-        }),
-        AppDataSource.getRepository(TaxClass).find({
-          select: ["id", "title"],
-          order: { title: "ASC" },
-        }),
-        AppDataSource.getRepository(LengthClass).find({
-          order: { lengthTitle: "ASC" },
-        }),
-        AppDataSource.getRepository(WeightClass).find({
-          order: { weightTitle: "ASC" },
-        }),
-      ]);
+      const [stockStatuses, taxClasses, lengthClasses, weightClasses] =
+        await Promise.all([
+          AppDataSource.getRepository(StockStatus).find({
+            order: { name: "ASC" },
+          }),
+          AppDataSource.getRepository(TaxClass).find({
+            select: ["id", "title"],
+            order: { title: "ASC" },
+          }),
+          AppDataSource.getRepository(LengthClass).find({
+            order: { lengthTitle: "ASC" },
+          }),
+          AppDataSource.getRepository(WeightClass).find({
+            order: { weightTitle: "ASC" },
+          }),
+        ]);
 
       // Products store a class as its lowercase title (e.g. "pound").
       res.json({
@@ -148,8 +146,8 @@ export const ProductController = {
           .andWhere("category.id = :categoryId", { categoryId: category });
       }
 
-      if(q && typeof q === "string" && q.trim()) {
-        baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%`});
+      if (q && typeof q === "string" && q.trim()) {
+        baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%` });
       }
 
       if (active === "true") {
@@ -260,9 +258,11 @@ export const ProductController = {
         return;
       }
 
-      res.status(200).json(
-        (await attachProductSeoKeywords([formatProductResponse(product)]))[0],
-      );
+      res
+        .status(200)
+        .json(
+          (await attachProductSeoKeywords([formatProductResponse(product)]))[0],
+        );
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal Server Error" });
@@ -296,13 +296,15 @@ export const ProductController = {
           take: Math.min(Math.max(take || 10, 1), 100),
         });
         res.json(
-          await attachProductSeoKeywords(related
-            .filter(
-              (p) =>
-                !p.dateAvailable ||
-                p.dateAvailable <= new Date().toISOString().slice(0, 10),
-            )
-            .map((p) => productResponse(p))),
+          await attachProductSeoKeywords(
+            related
+              .filter(
+                (p) =>
+                  !p.dateAvailable ||
+                  p.dateAvailable <= new Date().toISOString().slice(0, 10),
+              )
+              .map((p) => productResponse(p)),
+          ),
         );
         return;
       }
@@ -333,9 +335,13 @@ export const ProductController = {
       }
 
       const related = await qb.getMany();
-      res.status(200).json(
-        await attachProductSeoKeywords(related.map((p) => formatProductResponse(p))),
-      );
+      res
+        .status(200)
+        .json(
+          await attachProductSeoKeywords(
+            related.map((p) => formatProductResponse(p)),
+          ),
+        );
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal Server Error" });
@@ -575,12 +581,21 @@ export const ProductController = {
   getProductsByCategoryId: async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const { limit = "10", page = "1" } = req.query;
+      const { limit = "10", page = "1", minPrice=0, maxPrice=Infinity } = req.query;
 
       const take = parseInt(limit as string);
       // Pages start at 1; negative or invalid pages fall back to page 1.
       const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
       const skip = (currentPage - 1) * take;
+
+      if (minPrice !== undefined && isNaN(Number(minPrice))) {
+        res.status(400).json({ message: "Invalid minPrice" });
+        return;
+      }
+      if (maxPrice !== undefined && isNaN(Number(maxPrice))) {
+        res.status(400).json({ message: "Invalid maxPrice" });
+        return;
+      }
 
       const category = await categoryRepository.findOne({
         where: { id },
@@ -594,6 +609,14 @@ export const ProductController = {
       const [products, total] = await productRepository.findAndCount({
         where: {
           categories: { id: category.id },
+          price: Raw(
+            (alias) =>
+              `CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice AND CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`,
+            {
+              minPrice: Number(minPrice),
+              maxPrice: Number(maxPrice),
+            },
+          ),
           isActive: true,
         },
         relations: PRODUCT_RELATIONS,
