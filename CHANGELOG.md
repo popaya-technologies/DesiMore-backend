@@ -2,6 +2,30 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-11
+
+### Added
+
+<!-- - Added `GET /api/products/categories?category=<uuid1>,<uuid2>&page=1&limit=10`. -->
+  The `category` parameter accepts one or comma-separated category UUIDs and
+  returns paginated active products belonging to any requested category,
+  without duplicates. Existing single-category routes are unchanged.
+- Added `search`, `date`, `startDate`, and `endDate` filters to
+  `GET /api/cancelled-orders`; search covers order number and customer name or
+  email.
+- Added date and date-range filters to `GET /api/product-returns`; search also
+  matches the return ID.
+- Added `status=active|inactive` and `date` or `startDate`/`endDate` filters to
+  `GET /api/reviews`.
+
+### Changed
+
+- Customer-approval `search` now matches customer name, email, and customer
+  group while retaining the specific `email` and `customerGroup` filters.
+- Authentication can refresh tokens from a valid refresh-token cookie when the
+  access-token cookie is missing, validating the account and stored customer
+  refresh token.
+
 ## 2026-12-09
 
 ### Added
@@ -29,7 +53,3 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 - Changed the default server port from `3000` to `8000`.
 - Updated package-lock metadata; no dependency versions changed.
 
-### Working tree changes
-
-- The price-range filter entry above is currently uncommitted in
-  `src/controllers/product.controller.ts`; it is not part of commit `84a9ba1`.

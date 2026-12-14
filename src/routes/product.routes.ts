@@ -56,6 +56,7 @@ router.get(
   "/categories/:slug/products",
   ProductController.getProductsByCategory,
 );
+// router.get("/categories", ProductController.getProductsByCategoryIds);
 router.get("/categories/id/:id", ProductController.getProductsByCategoryId);
 router.get("/:id/related", ProductController.getRelatedProducts);
 router.get("/:id", ProductController.getProductById);

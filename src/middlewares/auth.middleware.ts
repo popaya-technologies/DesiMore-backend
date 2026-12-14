@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyAccessToken } from "../utils/jwt";
+import { verifyAccessToken, verifyRefreshToken } from "../utils/jwt";
+import { setTokens } from "../utils/helper";
 import { AppDataSource } from "../data-source";
 import { User } from "../entities/user.entity";
 import { RBACService } from "../services/rbac.service";
@@ -23,15 +24,55 @@ export const authenticate = async (
   next: NextFunction,
 ) => {
   try {
-    const accessToken = req.cookies.accessToken;
+    const accessToken = req?.cookies?.accessToken;
+    const refreshToken = req?.cookies?.refreshToken;
+    let decoded: any;
 
-    if (!accessToken) {
-      res.status(401).json({ message: "Access token missing" });
-      return;
+    if (accessToken) {
+      decoded = verifyAccessToken(accessToken);
+    } else {
+      if (!refreshToken) {
+        res.status(401).json({ message: "Access token missing" });
+        return;
+      }
+
+      const refreshPayload = verifyRefreshToken(refreshToken);
+
+      if (refreshPayload.accountType === "system-user") {
+        const systemUser = await systemUserRepository.findOne({
+          where: { id: refreshPayload.userId, isActive: true },
+        });
+
+        if (!systemUser) {
+          res.status(401).json({ message: "Invalid refresh token" });
+          return;
+        }
+
+        const tokens = setTokens(
+          res,
+          systemUser.id,
+          systemUser.email,
+          "system-user",
+        );
+        decoded = verifyAccessToken(tokens.accessToken);
+      } else {
+        const user = await userRepository.findOne({
+          where: { id: refreshPayload.userId },
+          select: ["id", "email", "refreshToken"],
+        });
+
+        if (!user || user.refreshToken !== refreshToken) {
+          res.status(401).json({ message: "Invalid refresh token" });
+          return;
+        }
+
+        const tokens = setTokens(res, user.id, user.email, "user");
+        await userRepository.update(user.id, {
+          refreshToken: tokens.refreshToken,
+        });
+        decoded = verifyAccessToken(tokens.accessToken);
+      }
     }
-
-    const decoded = verifyAccessToken(accessToken);
-
     if (decoded.accountType === "system-user") {
       const systemUser = await systemUserRepository.findOne({
         where: { id: decoded.userId, isActive: true },

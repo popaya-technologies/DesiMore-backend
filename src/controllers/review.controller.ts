@@ -133,6 +133,42 @@ export class ReviewController {
       );
 
       const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const status = typeof req.query.status === "string"
+        ? req.query.status.trim().toLowerCase()
+        : "";
+      const date = typeof req.query.date === "string" ? req.query.date.trim() : "";
+      const startDate = typeof req.query.startDate === "string"
+        ? req.query.startDate.trim()
+        : "";
+      const endDate = typeof req.query.endDate === "string"
+        ? req.query.endDate.trim()
+        : "";
+
+      const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+      if (date && !isDate(date)) {
+        res.status(400).json({ message: "date must use YYYY-MM-DD format" });
+        return;
+      }
+      if (startDate && !isDate(startDate)) {
+        res.status(400).json({ message: "startDate must use YYYY-MM-DD format" });
+        return;
+      }
+      if (endDate && !isDate(endDate)) {
+        res.status(400).json({ message: "endDate must use YYYY-MM-DD format" });
+        return;
+      }
+      if (date && (startDate || endDate)) {
+        res.status(400).json({ message: "Use date or startDate/endDate" });
+        return;
+      }
+      if (startDate && endDate && startDate > endDate) {
+        res.status(400).json({ message: "endDate must not precede startDate" });
+        return;
+      }
+      if (status && !["active", "inactive"].includes(status)) {
+        res.status(400).json({ message: "status must be active or inactive" });
+        return;
+      }
 
       const skip = (page - 1) * limit;
 
@@ -160,6 +196,22 @@ export class ReviewController {
               inactiveStatus: ["inactive", "pending", "false"].includes(normalized),
             });
         }));
+      }
+
+      if (status) {
+        queryBuilder.andWhere("review.isActive = :isActive", {
+          isActive: status === "active",
+        });
+      }
+      if (date) {
+        queryBuilder.andWhere("review.dateAdded = :date", { date });
+      } else {
+        if (startDate) {
+          queryBuilder.andWhere("review.dateAdded >= :startDate", { startDate });
+        }
+        if (endDate) {
+          queryBuilder.andWhere("review.dateAdded <= :endDate", { endDate });
+        }
       }
 
       const [reviews, total] =

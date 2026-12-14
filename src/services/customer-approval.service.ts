@@ -1,5 +1,6 @@
 import { plainToInstance } from "class-transformer";
 import { isDateString, isUUID, validate } from "class-validator";
+import { Brackets } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { CustomerApproval } from "../entities/customer-approval.entity";
 import { CustomerGroup } from "../entities/customer-group.entity";
@@ -139,20 +140,39 @@ export function customerApprovalQuery(input: Record<string, unknown>) {
     });
   }
 
-  const searchFilters: Array<[string, string]> = [
-    ["search", "customer.fullname"],
+  if (q.search !== undefined) {
+    if (q.search.length > 255) {
+      throw new ApiError(400, "Invalid search");
+    }
+
+    const searchValue = q.search.trim().replace(/[\\%_]/g, "\\$&");
+    qb.andWhere(
+      new Brackets((where) => {
+        where
+          .where("customer.fullname ILIKE :search ESCAPE '\\'", {
+            search: `%${searchValue}%`,
+          })
+          .orWhere("customer.email ILIKE :search ESCAPE '\\'", {
+            search: `%${searchValue}%`,
+          })
+          .orWhere("customerGroup.name ILIKE :search ESCAPE '\\'", {
+            search: `%${searchValue}%`,
+          });
+      }),
+    );
+  }
+
+  // Keep the specific filters available for existing clients.
+  for (const [key, column] of [
     ["email", "customer.email"],
     ["customerGroup", "customerGroup.name"],
-  ];
-
-  for (const [key, column] of searchFilters) {
+  ] as const) {
     if (q[key] !== undefined) {
       if (q[key].length > 255) {
         throw new ApiError(400, `Invalid ${key}`);
       }
 
       const searchValue = q[key].trim().replace(/[\\%_]/g, "\\$&");
-
       qb.andWhere(`${column} ILIKE :${key} ESCAPE '\\'`, {
         [key]: `%${searchValue}%`,
       });

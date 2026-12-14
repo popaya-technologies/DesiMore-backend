@@ -1,6 +1,6 @@
 import { plainToInstance } from "class-transformer";
 import { validate, isUUID } from "class-validator";
-import { EntityManager } from "typeorm";
+import { Brackets, EntityManager } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { Order, OrderStatus } from "../entities/order.entity";
 import { OrderHistory, CancelledOrderArchive } from "../entities/cancelled-order.entity";
@@ -20,7 +20,7 @@ export async function validateCancelledInput<T extends object>(type: new () => T
   return dto;
 }
 export function cancelledOrderQuery(input: Record<string, unknown>) {
-  const allowed = ["orderId", "customer", "total", "dateAdded", "dateModified", "page", "limit", "sortBy", "sortOrder"];
+  const allowed = ["search", "orderId", "customer", "total", "date", "startDate", "endDate", "dateAdded", "dateModified", "page", "limit", "sortBy", "sortOrder"];
   for (const [key, value] of Object.entries(input)) {
     if (!allowed.includes(key) || typeof value !== "string") throw new ApiError(400, `Invalid query parameter: ${key}`);
   }
@@ -32,14 +32,16 @@ export function cancelledOrderQuery(input: Record<string, unknown>) {
   };
   const page = integer("page", 1, Number.MAX_SAFE_INTEGER), limit = integer("limit", 10, 100);
   if (!Number.isSafeInteger((page - 1) * limit)) throw new ApiError(400, "Invalid page");
-  for (const key of ["dateAdded", "dateModified"]) {
+  for (const key of ["date", "startDate", "endDate", "dateAdded", "dateModified"]) {
     if (q[key] !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(q[key]) || !Number.isFinite(Date.parse(q[key])) || new Date(q[key]).toISOString().slice(0, 10) !== q[key])) throw new ApiError(400, `Invalid ${key}; use YYYY-MM-DD`);
   }
   if (q.total !== undefined && !/^\d{1,10}(\.\d{1,2})?$/.test(q.total)) throw new ApiError(400, "Invalid total");
-  for (const key of ["orderId", "customer"]) if (q[key]?.length > 255) throw new ApiError(400, `${key} is too long`);
+  for (const key of ["search", "orderId", "customer"]) if (q[key]?.length > 255) throw new ApiError(400, `${key} is too long`);
+  if (q.date && (q.startDate || q.endDate)) throw new ApiError(400, "Use date or startDate/endDate");
+  if (q.startDate && q.endDate && q.startDate > q.endDate) throw new ApiError(400, "Invalid date range");
   const sortBy = q.sortBy ?? "createdAt", sortOrder = q.sortOrder ?? "DESC";
   if (!["orderNumber", "customer", "total", "createdAt", "updatedAt"].includes(sortBy) || !["ASC", "DESC"].includes(sortOrder)) throw new ApiError(400, "Invalid sort");
-  return { orderId: q.orderId, customer: q.customer, total: q.total, dateAdded: q.dateAdded, dateModified: q.dateModified, page, limit, sortBy, sortOrder: sortOrder as "ASC" | "DESC" };
+  return { search: q.search, orderId: q.orderId, customer: q.customer, total: q.total, date: q.date, startDate: q.startDate, endDate: q.endDate, dateAdded: q.dateAdded, dateModified: q.dateModified, page, limit, sortBy, sortOrder: sortOrder as "ASC" | "DESC" };
 }
 function activeQuery(manager?: EntityManager) {
   return (manager ?? AppDataSource).getRepository(Order).createQueryBuilder("o")
@@ -57,12 +59,20 @@ function summary(order: Order) {
 const literalSearch = (s: string) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
 export function buildCancelledListQuery(input: Record<string, unknown>) {
   const q = cancelledOrderQuery(input), qb = withCustomer(activeQuery());
+  if (q.search) qb.andWhere(new Brackets((where) => where
+    .where("o.orderNumber ILIKE :search", { search: literalSearch(q.search!) })
+    .orWhere("customer.fullname ILIKE :search", { search: literalSearch(q.search!) })
+    .orWhere("CONCAT_WS(' ', customer.firstname, customer.lastname) ILIKE :search", { search: literalSearch(q.search!) })
+    .orWhere("customer.email ILIKE :search", { search: literalSearch(q.search!) })));
   if (q.orderId) qb.andWhere("o.orderNumber ILIKE :orderId", { orderId: literalSearch(q.orderId) });
   if (q.customer) qb.andWhere("(customer.fullname ILIKE :customer OR CONCAT_WS(' ', customer.firstname, customer.lastname) ILIKE :customer OR customer.email ILIKE :customer)", { customer: literalSearch(q.customer) });
   if (q.total !== undefined) qb.andWhere("o.total = :total", { total: q.total });
   for (const [key, column] of [["dateAdded", "createdAt"], ["dateModified", "updatedAt"]]) {
     if (q[key]) qb.andWhere(`o.${column} >= CAST(:${key} AS date) AND o.${column} < CAST(:${key} AS date) + INTERVAL '1 day'`, { [key]: q[key] });
   }
+  if (q.date) qb.andWhere("o.createdAt >= CAST(:date AS date) AND o.createdAt < CAST(:date AS date) + INTERVAL '1 day'", { date: q.date });
+  if (q.startDate) qb.andWhere("o.createdAt >= CAST(:startDate AS date)", { startDate: q.startDate });
+  if (q.endDate) qb.andWhere("o.createdAt < CAST(:endDate AS date) + INTERVAL '1 day'", { endDate: q.endDate });
   qb.orderBy(q.sortBy === "customer" ? "customer.fullname" : `o.${q.sortBy}`, q.sortOrder).addOrderBy("o.id", q.sortOrder).skip((q.page - 1) * q.limit).take(q.limit);
   return { qb, q };
 }

@@ -249,6 +249,60 @@ test("product writes and edit metadata require authentication and permission", a
   );
   assert.equal((await call("get", "/api/products/form-options")).status, 200);
 });
+test("products can be filtered by one or multiple category IDs", async () => {
+  const secondCategory = await db.getRepository(Category).save({
+    name: "Second Test Category",
+    slug: "second-test-category-" + randomUUID(),
+  });
+  const productInBoth = await create({
+    categoryIds: [category.id, secondCategory.id],
+  });
+  const productOnlyInSecond = await create({
+    categoryIds: [secondCategory.id],
+  });
+
+  const multiCategoryResponse = await call(
+    "get",
+    `/api/products/categories?category=${category.id},${secondCategory.id}&page=1&limit=50`,
+    null,
+  );
+  assert.equal(multiCategoryResponse.status, 200);
+  const multiCategoryIds = multiCategoryResponse.body.data.map(
+    (product) => product.id,
+  );
+  assert.ok(multiCategoryIds.includes(productInBoth.id));
+  assert.ok(multiCategoryIds.includes(productOnlyInSecond.id));
+  assert.equal(
+    multiCategoryIds.filter((id) => id === productInBoth.id).length,
+    1,
+  );
+
+  const singleCategoryResponse = await call(
+    "get",
+    `/api/products/categories?category=${category.id}`,
+    null,
+  );
+  assert.equal(singleCategoryResponse.status, 200);
+  const singleCategoryIds = singleCategoryResponse.body.data.map(
+    (product) => product.id,
+  );
+  assert.ok(singleCategoryIds.includes(productInBoth.id));
+  assert.ok(!singleCategoryIds.includes(productOnlyInSecond.id));
+
+  const invalidCategoryResponse = await call(
+    "get",
+    "/api/products/categories?category=invalid-id",
+    null,
+  );
+  assert.equal(invalidCategoryResponse.status, 400);
+
+  const missingCategoryResponse = await call(
+    "get",
+    `/api/products/categories?category=${randomUUID()}`,
+    null,
+  );
+  assert.equal(missingCategoryResponse.status, 404);
+});
 test("all form tabs round-trip; rich text is sanitized and related products are explicit", async () => {
   const related = await create();
   const download = await call("post", "/api/downloads").send({

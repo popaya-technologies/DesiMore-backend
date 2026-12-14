@@ -63,6 +63,9 @@ export const ProductReturnController = {
         orderId,
         customer,
         product,
+        date,
+        startDate,
+        endDate,
         page = "1",
         limit = "10",
       } = req.query;
@@ -81,6 +84,7 @@ export const ProductReturnController = {
         query.andWhere(
           `(
             productReturn.orderId ILIKE :search
+            OR "productReturn"."id"::text ILIKE :search
             OR productReturn.customer ILIKE :search
             OR productReturn.product ILIKE :search
             OR productReturn.model ILIKE :search
@@ -90,6 +94,28 @@ export const ProductReturnController = {
           )`,
           { search: searchValue },
         );
+      }
+
+      const datePattern = /^\d{4}-\d{2}-\d{2}$/;
+      for (const [name, value] of [["date", date], ["startDate", startDate], ["endDate", endDate]] as const) {
+        if (value && !datePattern.test(String(value))) {
+          res.status(400).json({ message: `${name} must use YYYY-MM-DD format` });
+          return;
+        }
+      }
+      if (date && (startDate || endDate)) {
+        res.status(400).json({ message: "Use date or startDate/endDate" });
+        return;
+      }
+      if (startDate && endDate && String(startDate) > String(endDate)) {
+        res.status(400).json({ message: "endDate must not precede startDate" });
+        return;
+      }
+      if (date) {
+        query.andWhere("productReturn.createdAt >= CAST(:date AS date) AND productReturn.createdAt < CAST(:date AS date) + INTERVAL '1 day'", { date });
+      } else {
+        if (startDate) query.andWhere("productReturn.createdAt >= CAST(:startDate AS date)", { startDate });
+        if (endDate) query.andWhere("productReturn.createdAt < CAST(:endDate AS date) + INTERVAL '1 day'", { endDate });
       }
 
       if (returnId && String(returnId).trim()) {

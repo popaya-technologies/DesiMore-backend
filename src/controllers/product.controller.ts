@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { AppDataSource } from "../data-source";
 import { Product } from "../entities/product.entity";
 import { And, Brackets, In, LessThanOrEqual, MoreThanOrEqual, Raw } from "typeorm";
+import { isUUID } from "class-validator";
 import { Category } from "../entities/category.entity";
 import * as XLSX from "xlsx";
 import {
@@ -643,4 +644,62 @@ export const ProductController = {
       res.status(500).json({ message: "Internal server error" });
     }
   },
+
+  // getProductsByCategoryIds: async (req: Request, res: Response) => {
+  //   try {
+  //     const categoryParam = req.query.category;
+  //     if (typeof categoryParam !== "string" || !categoryParam.trim()) {
+  //       res.status(400).json({ message: "Query parameter category is required" });
+  //       return;
+  //     }
+
+  //     const requestedIds = categoryParam.split(",").map((id) => id.trim());
+  //     if (requestedIds.some((id) => !isUUID(id))) {
+  //       res.status(400).json({ message: "Invalid category ID" });
+  //       return;
+  //     }
+  //     const categoryIds = [...new Set(requestedIds)];
+
+  //     const categories = await categoryRepository.find({
+  //       where: { id: In(categoryIds) },
+  //     });
+  //     if (categories.length !== categoryIds.length) {
+  //       res.status(404).json({ message: "One or more categories not found" });
+  //       return;
+  //     }
+
+  //     const { limit = "10", page = "1" } = req.query;
+  //     const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+  //     const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+  //     const skip = (currentPage - 1) * take;
+
+  //     const [products, total] = await productRepository.findAndCount({
+  //       where: {
+  //         categories: { id: In(categoryIds) },
+  //         isActive: true,
+  //       },
+  //       relations: PRODUCT_RELATIONS,
+  //       take,
+  //       skip,
+  //       order: { createdAt: "DESC" },
+  //     });
+
+  //     const formattedProducts = await attachProductSeoKeywords(
+  //       products.map((product) => formatProductResponse(product)),
+  //     );
+
+  //     res.status(200).json({
+  //       data: formattedProducts,
+  //       meta: {
+  //         total,
+  //         page: currentPage,
+  //         limit: take,
+  //         totalPages: Math.ceil(total / take),
+  //       },
+  //     });
+  //   } catch (error) {
+  //     console.error(error);
+  //     res.status(500).json({ message: "Internal server error" });
+  //   }
+  // },
 };
