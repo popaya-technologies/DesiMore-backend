@@ -284,7 +284,6 @@ export const validateProductInput = async (input: any, creating: boolean) => {
     for (const field of [
       "title",
       "model",
-      "metaTitle",
       "price",
       "quantity",
       "categoryIds",
