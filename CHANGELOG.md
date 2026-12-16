@@ -2,6 +2,20 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-16
+
+### Added
+
+- Added `date`, `startDate`, and `endDate` filters to `GET /api/coupons`;
+  date ranges are validated and limited to coupon start dates.
+
+### Changed
+
+- Order and wholesale-order status filters now accept a single status or a
+  comma-separated list of statuses across relevant list endpoints.
+- The user list endpoint now returns customer accounts only instead of
+  accepting a role filter.
+
 ## 2026-12-11
 
 ### Added

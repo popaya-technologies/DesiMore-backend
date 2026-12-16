@@ -68,9 +68,38 @@ export const CouponController = {
     try {
       const {
         search,
+        date,
+        startDate,
+        endDate,
         page = "1",
         limit = "10",
       } = req.query;
+
+      const filterDate = typeof date === "string" ? date.trim() : "";
+      const filterStartDate = typeof startDate === "string" ? startDate.trim() : "";
+      const filterEndDate = typeof endDate === "string" ? endDate.trim() : "";
+      const isDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+      if (filterDate && !isDate(filterDate)) {
+        res.status(400).json({ message: "date must use YYYY-MM-DD format" });
+        return;
+      }
+      if (filterStartDate && !isDate(filterStartDate)) {
+        res.status(400).json({ message: "startDate must use YYYY-MM-DD format" });
+        return;
+      }
+      if (filterEndDate && !isDate(filterEndDate)) {
+        res.status(400).json({ message: "endDate must use YYYY-MM-DD format" });
+        return;
+      }
+      if (filterDate && (filterStartDate || filterEndDate)) {
+        res.status(400).json({ message: "Use date or startDate/endDate" });
+        return;
+      }
+      if (filterStartDate && filterEndDate && filterStartDate > filterEndDate) {
+        res.status(400).json({ message: "endDate must not precede startDate" });
+        return;
+      }
 
       const currentPage = Math.max(
         parseInt(page as string, 10) || 1,
@@ -99,6 +128,17 @@ export const CouponController = {
             search: searchValue,
           },
         );
+      }
+
+      if (filterDate) {
+        query.andWhere("coupon.dateStart = :date", { date: filterDate });
+      } else {
+        if (filterStartDate) {
+          query.andWhere("coupon.dateStart >= :startDate", { startDate: filterStartDate });
+        }
+        if (filterEndDate) {
+          query.andWhere("coupon.dateStart <= :endDate", { endDate: filterEndDate });
+        }
       }
 
       query

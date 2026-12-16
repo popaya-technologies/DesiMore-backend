@@ -9,7 +9,7 @@ import { validate } from "class-validator";
 import { AppDataSource } from "../data-source";
 import { WholesaleOrderRequest } from "../entities/wholesale-order-request.entity";
 import { UpdateWholesaleOrderRequestStatusDto } from "../dto/wholesale-order.dto";
-import { Between, ILike } from "typeorm";
+import { Between, ILike, In } from "typeorm";
 
 const wholesaleOrderRequestRepository = AppDataSource.getRepository(
   WholesaleOrderRequest,
@@ -53,6 +53,12 @@ const getPermission = (req: Request, action: string) =>
       permission.resource === "wholesale-order-request" &&
       permission.action === action,
   );
+
+const parseStatuses = (status: unknown): string[] =>
+  (Array.isArray(status) ? status : [status])
+    .flatMap((value) => String(value).split(","))
+    .map((value) => value.trim())
+    .filter(Boolean);
 
 const formatWholesaleRequestResponse = (
   request: WholesaleOrderRequest | null,
@@ -102,7 +108,9 @@ export const WholesaleOrderController = {
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
       const where: any = { userId: req.user.id };
       if (status) {
-        where.status = status as any;
+        const statuses = parseStatuses(status);
+        if (statuses.length === 1) where.status = statuses[0];
+        else if (statuses.length > 1) where.status = In(statuses);
       }
       const dateRange = buildDateRange(from, to);
       if (dateRange) {
@@ -145,7 +153,9 @@ export const WholesaleOrderController = {
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
       const where: any = {};
       if (status) {
-        where.status = status as any;
+        const statuses = parseStatuses(status);
+        if (statuses.length === 1) where.status = statuses[0];
+        else if (statuses.length > 1) where.status = In(statuses);
       }
       const dateRange = buildDateRange(from, to);
       if (dateRange) {

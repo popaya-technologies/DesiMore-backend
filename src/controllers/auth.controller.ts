@@ -554,13 +554,6 @@ export const AuthController = {
   getAllUsers: async (req: Request, res: Response): Promise<void> => {
     // ← ADD THIS
     try {
-      const role =
-        typeof req.query.role === "string"
-          ? req.query.role.trim().toLowerCase()
-          : typeof req.query.userRole === "string"
-          ? req.query.userRole.trim().toLowerCase()
-          : "";
-
       const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
       const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
       const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
@@ -574,7 +567,9 @@ export const AuthController = {
         "user.createdAt",
         "user.updatedAt",
       ]);
-      if (role) qb.andWhere("user.userRole = :role", { role });
+      qb.andWhere("user.userRole IN (:...customerRoles)", {
+        customerRoles: ["user"],
+      });
       if (search) {
         qb.andWhere(new Brackets((sub) => sub.where("user.firstname ILIKE :search", { search: `%${search}%` }).orWhere("user.lastname ILIKE :search").orWhere("user.email ILIKE :search").orWhere("user.username ILIKE :search")));
       }

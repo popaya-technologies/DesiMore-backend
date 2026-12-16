@@ -14,7 +14,7 @@ import {
 } from "../dto/order.dto";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
-import { Between, ILike } from "typeorm";
+import { Between, ILike, In } from "typeorm";
 import { OrderHistory } from "../entities/cancelled-order.entity";
 import { sendEmail } from "../utils/email";
 
@@ -87,7 +87,16 @@ export const OrderController = {
       const skip = (currentPage - 1) * take;
       const where: any = {};
       if (status) {
-        where.status = status;
+        const statuses = (Array.isArray(status) ? status : [status])
+          .flatMap((value) => String(value).split(","))
+          .map((value) => value.trim())
+          .filter(Boolean);
+
+        if (statuses.length === 1) {
+          where.status = statuses[0];
+        } else if (statuses.length > 1) {
+          where.status = In(statuses);
+        }
       }
       const dateRange = buildDateRange(from, to);
       if (dateRange) {
