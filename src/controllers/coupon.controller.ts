@@ -130,15 +130,14 @@ export const CouponController = {
         );
       }
 
-      if (filterDate) {
-        query.andWhere("coupon.dateStart = :date", { date: filterDate });
-      } else {
-        if (filterStartDate) {
-          query.andWhere("coupon.dateStart >= :startDate", { startDate: filterStartDate });
-        }
-        if (filterEndDate) {
-          query.andWhere("coupon.dateStart <= :endDate", { endDate: filterEndDate });
-        }
+      const rangeStart = filterDate || filterStartDate;
+      const rangeEnd = filterDate || filterEndDate;
+
+      if (rangeStart) {
+        query.andWhere("coupon.dateEnd >= :rangeStart", { rangeStart });
+      }
+      if (rangeEnd) {
+        query.andWhere("coupon.dateStart <= :rangeEnd", { rangeEnd });
       }
 
       query

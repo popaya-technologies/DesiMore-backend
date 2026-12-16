@@ -7,7 +7,8 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 ### Added
 
 - Added `date`, `startDate`, and `endDate` filters to `GET /api/coupons`;
-  date ranges are validated and limited to coupon start dates.
+  filters match coupons whose validity period overlaps the requested date or
+  date range.
 
 ### Changed
 
