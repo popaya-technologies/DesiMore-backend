@@ -37,8 +37,11 @@ exports.AppDataSource = void 0;
 require("reflect-metadata");
 const typeorm_1 = require("typeorm");
 const dotenv = __importStar(require("dotenv"));
+const path = __importStar(require("path"));
 dotenv.config();
-const isProduction = process.env.NODE_ENV === "production";
+// Resolve from this file so ts-node loads src/**/*.ts and the compiled build
+// loads dist/**/*.js, regardless of NODE_ENV or the working directory.
+const fileExtension = path.extname(__filename);
 const sslEnabled = process.env.DB_SSL === "true";
 exports.AppDataSource = new typeorm_1.DataSource(Object.assign(Object.assign({ type: "postgres" }, (process.env.DATABASE_URL
     ? {
@@ -54,10 +57,4 @@ exports.AppDataSource = new typeorm_1.DataSource(Object.assign(Object.assign({ t
         ? {
             rejectUnauthorized: false,
         }
-        : false, synchronize: false, logging: ["error"], 
-    // entities: [User, UserRole, Order, WholesaleOrderRequest, Cart],
-    entities: ["src/entities/**/*.ts"], 
-    // entities: [isProduction ? "dist/entities/**/*.js" : "src/entities/**/*.ts"],
-    migrations: [
-        isProduction ? "dist/migrations/**/*.js" : "src/migrations/**/*.ts",
-    ], subscribers: [] }));
+        : false, synchronize: false, logging: ["error"], entities: [path.join(__dirname, "entities", "**", `*${fileExtension}`)], migrations: [path.join(__dirname, "migrations", "**", `*${fileExtension}`)], subscribers: [] }));
