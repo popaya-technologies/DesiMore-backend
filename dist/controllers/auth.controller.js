@@ -31,6 +31,7 @@ const helper_1 = require("../utils/helper");
 const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
 const rbac_service_1 = require("../services/rbac.service");
+const typeorm_1 = require("typeorm");
 const userRepository = data_source_1.AppDataSource.getRepository(user_entity_1.User);
 const systemUserRepository = data_source_1.AppDataSource.getRepository(system_user_entity_1.SystemUser);
 const profileSelect = [
@@ -494,30 +495,30 @@ exports.AuthController = {
         }
     }),
     getAllUsers: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a, _b;
         // ← ADD THIS
         try {
-            const role = typeof req.query.role === "string"
-                ? req.query.role.trim().toLowerCase()
-                : typeof req.query.userRole === "string"
-                    ? req.query.userRole.trim().toLowerCase()
-                    : "";
-            const users = yield userRepository.find({
-                where: role ? { userRole: role } : undefined,
-                select: [
-                    "id",
-                    "firstname",
-                    "lastname",
-                    "email",
-                    "avatar",
-                    "userRole",
-                    "createdAt",
-                    "updatedAt",
-                ],
-                order: {
-                    createdAt: "DESC",
-                },
+            const page = Math.max(parseInt(String((_a = req.query.page) !== null && _a !== void 0 ? _a : "1"), 10) || 1, 1);
+            const limit = Math.max(parseInt(String((_b = req.query.limit) !== null && _b !== void 0 ? _b : "10"), 10) || 10, 1);
+            const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const qb = userRepository.createQueryBuilder("user").select([
+                "user.id",
+                "user.firstname",
+                "user.lastname",
+                "user.email",
+                "user.avatar",
+                "user.userRole",
+                "user.createdAt",
+                "user.updatedAt",
+            ]);
+            qb.andWhere("user.userRole IN (:...customerRoles)", {
+                customerRoles: ["user"],
             });
-            res.status(200).json(users);
+            if (search) {
+                qb.andWhere(new typeorm_1.Brackets((sub) => sub.where("user.firstname ILIKE :search", { search: `%${search}%` }).orWhere("user.lastname ILIKE :search").orWhere("user.email ILIKE :search").orWhere("user.username ILIKE :search")));
+            }
+            const [users, total] = yield qb.orderBy("user.createdAt", "DESC").skip((page - 1) * limit).take(limit).getManyAndCount();
+            res.status(200).json({ data: users, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
         }
         catch (error) {
             console.error(error);

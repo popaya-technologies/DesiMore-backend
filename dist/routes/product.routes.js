@@ -30,6 +30,7 @@ router.get("/:id/edit", auth_middleware_1.authenticate, (0, rbac_middleware_1.ch
 router.get("/", product_controller_1.ProductController.getProducts);
 router.get("/search", product_controller_1.ProductController.searchProducts);
 router.get("/categories/:slug/products", product_controller_1.ProductController.getProductsByCategory);
+// router.get("/categories", ProductController.getProductsByCategoryIds);
 router.get("/categories/id/:id", product_controller_1.ProductController.getProductsByCategoryId);
 router.get("/:id/related", product_controller_1.ProductController.getRelatedProducts);
 router.get("/:id", product_controller_1.ProductController.getProductById);

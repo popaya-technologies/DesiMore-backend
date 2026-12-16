@@ -22,4 +22,6 @@ router.post("/:key/products", ...staffWrite, message_controller_1.MessageControl
 router.put("/:key/products", ...staffWrite, message_controller_1.MessageController.setMessageProducts);
 router.delete("/:key/products/:productId", ...staffWrite, message_controller_1.MessageController.removeProductFromMessage);
 router.get("/:key", message_controller_1.MessageController.getMessageByKey);
+router.put("/:key", ...staffWrite, message_controller_1.MessageController.updateMessage);
+router.delete("/:key", ...staffWrite, message_controller_1.MessageController.deleteMessage);
 exports.default = router;

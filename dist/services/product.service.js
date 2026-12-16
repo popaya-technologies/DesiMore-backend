@@ -296,7 +296,6 @@ const validateProductInput = (input, creating) => __awaiter(void 0, void 0, void
         for (const field of [
             "title",
             "model",
-            "metaTitle",
             "price",
             "quantity",
             "categoryIds",
@@ -454,6 +453,8 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
         for (const key of scalars)
             if (dto[key] !== undefined)
                 product[key] = dto[key];
+        if ((!id || dto.quantity !== undefined) && dto.inStock === undefined)
+            product.inStock = Number(product.quantity) > 0;
         for (const [key, kind] of [
             ["weightClass", "weight"],
             ["wholesaleWeightClass", "weight"],

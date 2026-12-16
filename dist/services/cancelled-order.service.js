@@ -19,6 +19,7 @@ exports.addCancelledHistory = addCancelledHistory;
 exports.archiveCancelledOrders = archiveCancelledOrders;
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
+const typeorm_1 = require("typeorm");
 const data_source_1 = require("../data-source");
 const order_entity_1 = require("../entities/order.entity");
 const cancelled_order_entity_1 = require("../entities/cancelled-order.entity");
@@ -43,7 +44,7 @@ function validateCancelledInput(type, input) {
 }
 function cancelledOrderQuery(input) {
     var _a, _b, _c;
-    const allowed = ["orderId", "customer", "total", "dateAdded", "dateModified", "page", "limit", "sortBy", "sortOrder"];
+    const allowed = ["search", "orderId", "customer", "total", "date", "startDate", "endDate", "dateAdded", "dateModified", "page", "limit", "sortBy", "sortOrder"];
     for (const [key, value] of Object.entries(input)) {
         if (!allowed.includes(key) || typeof value !== "string")
             throw new api_error_1.ApiError(400, `Invalid query parameter: ${key}`);
@@ -59,19 +60,23 @@ function cancelledOrderQuery(input) {
     const page = integer("page", 1, Number.MAX_SAFE_INTEGER), limit = integer("limit", 10, 100);
     if (!Number.isSafeInteger((page - 1) * limit))
         throw new api_error_1.ApiError(400, "Invalid page");
-    for (const key of ["dateAdded", "dateModified"]) {
+    for (const key of ["date", "startDate", "endDate", "dateAdded", "dateModified"]) {
         if (q[key] !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(q[key]) || !Number.isFinite(Date.parse(q[key])) || new Date(q[key]).toISOString().slice(0, 10) !== q[key]))
             throw new api_error_1.ApiError(400, `Invalid ${key}; use YYYY-MM-DD`);
     }
     if (q.total !== undefined && !/^\d{1,10}(\.\d{1,2})?$/.test(q.total))
         throw new api_error_1.ApiError(400, "Invalid total");
-    for (const key of ["orderId", "customer"])
+    for (const key of ["search", "orderId", "customer"])
         if (((_a = q[key]) === null || _a === void 0 ? void 0 : _a.length) > 255)
             throw new api_error_1.ApiError(400, `${key} is too long`);
+    if (q.date && (q.startDate || q.endDate))
+        throw new api_error_1.ApiError(400, "Use date or startDate/endDate");
+    if (q.startDate && q.endDate && q.startDate > q.endDate)
+        throw new api_error_1.ApiError(400, "Invalid date range");
     const sortBy = (_b = q.sortBy) !== null && _b !== void 0 ? _b : "createdAt", sortOrder = (_c = q.sortOrder) !== null && _c !== void 0 ? _c : "DESC";
     if (!["orderNumber", "customer", "total", "createdAt", "updatedAt"].includes(sortBy) || !["ASC", "DESC"].includes(sortOrder))
         throw new api_error_1.ApiError(400, "Invalid sort");
-    return { orderId: q.orderId, customer: q.customer, total: q.total, dateAdded: q.dateAdded, dateModified: q.dateModified, page, limit, sortBy, sortOrder: sortOrder };
+    return { search: q.search, orderId: q.orderId, customer: q.customer, total: q.total, date: q.date, startDate: q.startDate, endDate: q.endDate, dateAdded: q.dateAdded, dateModified: q.dateModified, page, limit, sortBy, sortOrder: sortOrder };
 }
 function activeQuery(manager) {
     return (manager !== null && manager !== void 0 ? manager : data_source_1.AppDataSource).getRepository(order_entity_1.Order).createQueryBuilder("o")
@@ -89,6 +94,12 @@ function summary(order) {
 const literalSearch = (s) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
 function buildCancelledListQuery(input) {
     const q = cancelledOrderQuery(input), qb = withCustomer(activeQuery());
+    if (q.search)
+        qb.andWhere(new typeorm_1.Brackets((where) => where
+            .where("o.orderNumber ILIKE :search", { search: literalSearch(q.search) })
+            .orWhere("customer.fullname ILIKE :search", { search: literalSearch(q.search) })
+            .orWhere("CONCAT_WS(' ', customer.firstname, customer.lastname) ILIKE :search", { search: literalSearch(q.search) })
+            .orWhere("customer.email ILIKE :search", { search: literalSearch(q.search) })));
     if (q.orderId)
         qb.andWhere("o.orderNumber ILIKE :orderId", { orderId: literalSearch(q.orderId) });
     if (q.customer)
@@ -99,6 +110,12 @@ function buildCancelledListQuery(input) {
         if (q[key])
             qb.andWhere(`o.${column} >= CAST(:${key} AS date) AND o.${column} < CAST(:${key} AS date) + INTERVAL '1 day'`, { [key]: q[key] });
     }
+    if (q.date)
+        qb.andWhere("o.createdAt >= CAST(:date AS date) AND o.createdAt < CAST(:date AS date) + INTERVAL '1 day'", { date: q.date });
+    if (q.startDate)
+        qb.andWhere("o.createdAt >= CAST(:startDate AS date)", { startDate: q.startDate });
+    if (q.endDate)
+        qb.andWhere("o.createdAt < CAST(:endDate AS date) + INTERVAL '1 day'", { endDate: q.endDate });
     qb.orderBy(q.sortBy === "customer" ? "customer.fullname" : `o.${q.sortBy}`, q.sortOrder).addOrderBy("o.id", q.sortOrder).skip((q.page - 1) * q.limit).take(q.limit);
     return { qb, q };
 }

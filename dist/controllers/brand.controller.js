@@ -14,6 +14,7 @@ const data_source_1 = require("../data-source");
 const brand_entity_1 = require("../entities/brand.entity");
 const brand_dto_1 = require("../dto/brand.dto");
 const class_validator_1 = require("class-validator");
+const typeorm_1 = require("typeorm");
 const brandRepository = data_source_1.AppDataSource.getRepository(brand_entity_1.Brand);
 exports.BrandController = {
     createBrand: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -65,15 +66,22 @@ exports.BrandController = {
             });
         }
     }),
-    getBrands: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    getBrands: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a, _b;
         try {
-            const brands = yield brandRepository.find({
+            const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const page = Math.max(parseInt(String((_a = req.query.page) !== null && _a !== void 0 ? _a : "1"), 10) || 1, 1);
+            const limit = Math.max(parseInt(String((_b = req.query.limit) !== null && _b !== void 0 ? _b : "10"), 10) || 10, 1);
+            const [brands, total] = yield brandRepository.findAndCount({
+                where: q ? { name: (0, typeorm_1.ILike)(`%${q}%`) } : undefined,
                 order: {
                     sortOrder: "ASC",
                     createdAt: "DESC",
                 },
+                skip: (page - 1) * limit,
+                take: limit,
             });
-            res.status(200).json(brands);
+            res.status(200).json({ data: brands, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
         }
         catch (error) {
             console.error(error);

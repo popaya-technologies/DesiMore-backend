@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ReviewController = void 0;
 const class_validator_1 = require("class-validator");
+const typeorm_1 = require("typeorm");
 const data_source_1 = require("../data-source");
 const review_entity_1 = require("../entities/review.entity");
 const product_entity_1 = require("../entities/product.entity");
@@ -117,9 +118,42 @@ class ReviewController {
             try {
                 const page = Math.max(Number(req.query.page) || 1, 1);
                 const limit = Math.max(Number(req.query.limit) || 10, 1);
-                const search = typeof req.query.search === "string"
-                    ? req.query.search.trim()
+                const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+                const status = typeof req.query.status === "string"
+                    ? req.query.status.trim().toLowerCase()
                     : "";
+                const date = typeof req.query.date === "string" ? req.query.date.trim() : "";
+                const startDate = typeof req.query.startDate === "string"
+                    ? req.query.startDate.trim()
+                    : "";
+                const endDate = typeof req.query.endDate === "string"
+                    ? req.query.endDate.trim()
+                    : "";
+                const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+                if (date && !isDate(date)) {
+                    res.status(400).json({ message: "date must use YYYY-MM-DD format" });
+                    return;
+                }
+                if (startDate && !isDate(startDate)) {
+                    res.status(400).json({ message: "startDate must use YYYY-MM-DD format" });
+                    return;
+                }
+                if (endDate && !isDate(endDate)) {
+                    res.status(400).json({ message: "endDate must use YYYY-MM-DD format" });
+                    return;
+                }
+                if (date && (startDate || endDate)) {
+                    res.status(400).json({ message: "Use date or startDate/endDate" });
+                    return;
+                }
+                if (startDate && endDate && startDate > endDate) {
+                    res.status(400).json({ message: "endDate must not precede startDate" });
+                    return;
+                }
+                if (status && !["active", "inactive"].includes(status)) {
+                    res.status(400).json({ message: "status must be active or inactive" });
+                    return;
+                }
                 const skip = (page - 1) * limit;
                 const queryBuilder = reviewRepository
                     .createQueryBuilder("review")
@@ -128,10 +162,38 @@ class ReviewController {
                     .addOrderBy("review.createdAt", "DESC")
                     .skip(skip)
                     .take(limit);
-                if (search) {
-                    queryBuilder.where("review.author ILIKE :search OR review.text ILIKE :search", {
-                        search: `%${search}%`,
+                if (q) {
+                    const normalized = q.toLowerCase();
+                    queryBuilder.where(new typeorm_1.Brackets((where) => {
+                        where
+                            .where("review.author ILIKE :q", { q: `%${q}%` })
+                            .orWhere("review.text ILIKE :q", { q: `%${q}%` })
+                            .orWhere("product.title ILIKE :q", { q: `%${q}%` })
+                            .orWhere("CAST(review.dateAdded AS text) ILIKE :q", { q: `%${q}%` })
+                            .orWhere("CAST(review.isActive AS text) ILIKE :q", { q: `%${q}%` })
+                            .orWhere(":activeStatus = true AND review.isActive = true", {
+                            activeStatus: ["active", "approved", "true"].includes(normalized),
+                        })
+                            .orWhere(":inactiveStatus = true AND review.isActive = false", {
+                            inactiveStatus: ["inactive", "pending", "false"].includes(normalized),
+                        });
+                    }));
+                }
+                if (status) {
+                    queryBuilder.andWhere("review.isActive = :isActive", {
+                        isActive: status === "active",
                     });
+                }
+                if (date) {
+                    queryBuilder.andWhere("review.dateAdded = :date", { date });
+                }
+                else {
+                    if (startDate) {
+                        queryBuilder.andWhere("review.dateAdded >= :startDate", { startDate });
+                    }
+                    if (endDate) {
+                        queryBuilder.andWhere("review.dateAdded <= :endDate", { endDate });
+                    }
                 }
                 const [reviews, total] = yield queryBuilder.getManyAndCount();
                 res.json({

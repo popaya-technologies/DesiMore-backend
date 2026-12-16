@@ -69,6 +69,52 @@ exports.MessageController = {
             res.status(500).json({ message: "Internal server error" });
         }
     }),
+    updateMessage: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
+        try {
+            const { key } = req.params;
+            const dto = (0, class_transformer_1.plainToInstance)(message_dto_1.UpsertMessageDto, {
+                key,
+                message: (_a = req.body) === null || _a === void 0 ? void 0 : _a.message,
+            });
+            const errors = yield (0, class_validator_1.validate)(dto, VALIDATION_OPTIONS);
+            if (errors.length > 0) {
+                res.status(400).json({ errors });
+                return;
+            }
+            const result = yield messageRepository
+                .createQueryBuilder()
+                .update()
+                .set({ message: dto.message })
+                .where({ key })
+                .returning("*")
+                .execute();
+            if (!result.affected) {
+                res.status(404).json({ message: "Message not found" });
+                return;
+            }
+            res.status(200).json(result.raw[0]);
+        }
+        catch (error) {
+            console.error(error);
+            res.status(500).json({ message: "Internal server error" });
+        }
+    }),
+    deleteMessage: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        try {
+            const { key } = req.params;
+            const result = yield messageRepository.delete({ key });
+            if (!result.affected) {
+                res.status(404).json({ message: "Message not found" });
+                return;
+            }
+            res.status(204).send();
+        }
+        catch (error) {
+            console.error(error);
+            res.status(500).json({ message: "Internal server error" });
+        }
+    }),
     getMessageByKey: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { key } = req.params;
@@ -87,12 +133,19 @@ exports.MessageController = {
         }
     }),
     // Get all messages (public)
-    getAllMessages: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    getAllMessages: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a, _b;
         try {
-            const messages = yield messageRepository.find({
+            const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const page = Math.max(parseInt(String((_a = req.query.page) !== null && _a !== void 0 ? _a : "1"), 10) || 1, 1);
+            const limit = Math.max(parseInt(String((_b = req.query.limit) !== null && _b !== void 0 ? _b : "10"), 10) || 10, 1);
+            const [messages, total] = yield messageRepository.findAndCount({
+                where: q ? [{ key: (0, typeorm_1.ILike)(`%${q}%`) }, { message: (0, typeorm_1.ILike)(`%${q}%`) }] : undefined,
                 order: { createdAt: "DESC" },
+                skip: (page - 1) * limit,
+                take: limit,
             });
-            res.status(200).json(messages);
+            res.status(200).json({ data: messages, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
         }
         catch (error) {
             console.error(error);

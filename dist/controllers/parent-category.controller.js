@@ -15,6 +15,7 @@ const data_source_1 = require("../data-source");
 const parent_category_entity_1 = require("../entities/parent-category.entity");
 const category_entity_1 = require("../entities/category.entity");
 const parent_category_dto_1 = require("../dto/parent-category.dto");
+const typeorm_1 = require("typeorm");
 const parentCategoryRepository = data_source_1.AppDataSource.getRepository(parent_category_entity_1.ParentCategory);
 const categoryRepository = data_source_1.AppDataSource.getRepository(category_entity_1.Category);
 exports.ParentCategoryController = {
@@ -36,12 +37,21 @@ exports.ParentCategoryController = {
             res.status(500).json({ message: "Internal server error" });
         }
     }),
-    getParentCategories: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    getParentCategories: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const parentCategories = yield parentCategoryRepository.find({
+            const { search: q, page = "1", limit = "10" } = req.query;
+            const take = Math.max(parseInt(limit, 10) || 10, 1);
+            const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+            const skip = (currentPage - 1) * take;
+            const [parentCategories, total] = yield parentCategoryRepository.findAndCount({
                 order: { name: "ASC" },
+                where: q && typeof q === "string" && q.trim()
+                    ? { name: (0, typeorm_1.ILike)(`%${q.trim()}%`) }
+                    : {},
+                skip,
+                take,
             });
-            res.status(200).json(parentCategories);
+            res.status(200).json({ data: parentCategories, meta: { total, page: currentPage, limit: take, totalPages: Math.ceil(total / take) } });
         }
         catch (error) {
             console.error(error);
@@ -105,14 +115,26 @@ exports.ParentCategoryController = {
                 res.status(404).json({ message: "Parent category not found" });
                 return;
             }
-            const categories = yield categoryRepository.find({
-                where: { parentCategoryId: parentCategory.id },
-                relations: ["parentCategory"],
-                order: { displayOrder: "ASC", name: "ASC" },
-            });
+            const { search: q, page = "1", limit = "10" } = req.query;
+            const take = Math.max(parseInt(limit, 10) || 10, 1);
+            const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+            const qb = categoryRepository.createQueryBuilder("category")
+                .leftJoinAndSelect("category.parentCategory", "parentCategory")
+                .where("category.parentCategoryId = :parentCategoryId", { parentCategoryId: parentCategory.id });
+            if (typeof q === "string" && q.trim()) {
+                qb.andWhere("category.name ILIKE :q", { q: `%${q.trim()}%` });
+            }
+            const [categories, total] = yield qb
+                .orderBy("category.displayOrder", "ASC")
+                .addOrderBy("category.name", "ASC")
+                .skip((currentPage - 1) * take)
+                .take(take)
+                .getManyAndCount();
             res.status(200).json({
                 parentCategory,
                 categories,
+                data: categories,
+                meta: { total, page: currentPage, limit: take, totalPages: Math.ceil(total / take) },
             });
         }
         catch (error) {

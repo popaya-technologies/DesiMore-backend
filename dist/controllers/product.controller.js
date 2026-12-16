@@ -140,7 +140,7 @@ exports.ProductController = {
     // Get All Products (Public)
     getProducts: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { category, active, page = "1", limit = "10", minPrice, maxPrice, sort, } = req.query;
+            const { category, search: q, active, page = "1", limit = "10", minPrice, maxPrice, sort, outOfStockStatus, status, } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
             // 1. First get the product IDs that match our filters
@@ -154,9 +154,22 @@ exports.ProductController = {
                     .innerJoin("product.categories", "category")
                     .andWhere("category.id = :categoryId", { categoryId: category });
             }
+            if (q && typeof q === "string" && q.trim()) {
+                baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%` });
+            }
             if (active === "true") {
                 baseQuery.andWhere("product.isActive = :isActive", {
                     isActive: true,
+                });
+            }
+            const requestedStockStatus = typeof outOfStockStatus === "string"
+                ? outOfStockStatus.trim()
+                : typeof status === "string"
+                    ? status.trim()
+                    : "";
+            if (requestedStockStatus) {
+                baseQuery.andWhere("product.outOfStockStatus = :outOfStockStatus", {
+                    outOfStockStatus: requestedStockStatus,
                 });
             }
             if (!isNaN(min)) {
@@ -231,7 +244,9 @@ exports.ProductController = {
                 res.status(404).json({ message: "Product not found" });
                 return;
             }
-            res.status(200).json((yield (0, product_service_1.attachProductSeoKeywords)([(0, exports.formatProductResponse)(product)]))[0]);
+            res
+                .status(200)
+                .json((yield (0, product_service_1.attachProductSeoKeywords)([(0, exports.formatProductResponse)(product)]))[0]);
         }
         catch (error) {
             console.error(error);
@@ -290,7 +305,9 @@ exports.ProductController = {
                 qb.take(take);
             }
             const related = yield qb.getMany();
-            res.status(200).json(yield (0, product_service_1.attachProductSeoKeywords)(related.map((p) => (0, exports.formatProductResponse)(p))));
+            res
+                .status(200)
+                .json(yield (0, product_service_1.attachProductSeoKeywords)(related.map((p) => (0, exports.formatProductResponse)(p))));
         }
         catch (error) {
             console.error(error);
@@ -300,12 +317,12 @@ exports.ProductController = {
     // Search products (title/summary/model/tag), paginated
     searchProducts: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const q = req.query.q || "";
+            const q = req.query.search || "";
             const { page = "1", limit = "10" } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
             if (!q.trim()) {
-                res.status(400).json({ message: "Query parameter q is required" });
+                res.status(400).json({ message: "Query parameter search is required" });
                 return;
             }
             const qb = productRepository
@@ -505,11 +522,19 @@ exports.ProductController = {
     getProductsByCategoryId: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { id } = req.params;
-            const { limit = "10", page = "1" } = req.query;
+            const { limit = "10", page = "1", minPrice = 0, maxPrice = Infinity } = req.query;
             const take = parseInt(limit);
             // Pages start at 1; negative or invalid pages fall back to page 1.
             const currentPage = Math.max(parseInt(page, 10) || 1, 1);
             const skip = (currentPage - 1) * take;
+            if (minPrice !== undefined && isNaN(Number(minPrice))) {
+                res.status(400).json({ message: "Invalid minPrice" });
+                return;
+            }
+            if (maxPrice !== undefined && isNaN(Number(maxPrice))) {
+                res.status(400).json({ message: "Invalid maxPrice" });
+                return;
+            }
             const category = yield categoryRepository.findOne({
                 where: { id },
             });
@@ -520,6 +545,10 @@ exports.ProductController = {
             const [products, total] = yield productRepository.findAndCount({
                 where: {
                     categories: { id: category.id },
+                    price: (0, typeorm_1.Raw)((alias) => `CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice AND CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`, {
+                        minPrice: Number(minPrice),
+                        maxPrice: Number(maxPrice),
+                    }),
                     isActive: true,
                 },
                 relations: product_service_1.PRODUCT_RELATIONS,
@@ -543,4 +572,55 @@ exports.ProductController = {
             res.status(500).json({ message: "Internal server error" });
         }
     }),
+    // getProductsByCategoryIds: async (req: Request, res: Response) => {
+    //   try {
+    //     const categoryParam = req.query.category;
+    //     if (typeof categoryParam !== "string" || !categoryParam.trim()) {
+    //       res.status(400).json({ message: "Query parameter category is required" });
+    //       return;
+    //     }
+    //     const requestedIds = categoryParam.split(",").map((id) => id.trim());
+    //     if (requestedIds.some((id) => !isUUID(id))) {
+    //       res.status(400).json({ message: "Invalid category ID" });
+    //       return;
+    //     }
+    //     const categoryIds = [...new Set(requestedIds)];
+    //     const categories = await categoryRepository.find({
+    //       where: { id: In(categoryIds) },
+    //     });
+    //     if (categories.length !== categoryIds.length) {
+    //       res.status(404).json({ message: "One or more categories not found" });
+    //       return;
+    //     }
+    //     const { limit = "10", page = "1" } = req.query;
+    //     const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+    //     const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+    //     const skip = (currentPage - 1) * take;
+    //     const [products, total] = await productRepository.findAndCount({
+    //       where: {
+    //         categories: { id: In(categoryIds) },
+    //         isActive: true,
+    //       },
+    //       relations: PRODUCT_RELATIONS,
+    //       take,
+    //       skip,
+    //       order: { createdAt: "DESC" },
+    //     });
+    //     const formattedProducts = await attachProductSeoKeywords(
+    //       products.map((product) => formatProductResponse(product)),
+    //     );
+    //     res.status(200).json({
+    //       data: formattedProducts,
+    //       meta: {
+    //         total,
+    //         page: currentPage,
+    //         limit: take,
+    //         totalPages: Math.ceil(total / take),
+    //       },
+    //     });
+    //   } catch (error) {
+    //     console.error(error);
+    //     res.status(500).json({ message: "Internal server error" });
+    //   }
+    // },
 };

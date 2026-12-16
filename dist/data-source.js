@@ -54,6 +54,10 @@ exports.AppDataSource = new typeorm_1.DataSource(Object.assign(Object.assign({ t
         ? {
             rejectUnauthorized: false,
         }
-        : false, synchronize: false, logging: ["error"], entities: [isProduction ? "dist/entities/**/*.js" : "src/entities/**/*.ts"], migrations: [
+        : false, synchronize: false, logging: ["error"], 
+    // entities: [User, UserRole, Order, WholesaleOrderRequest, Cart],
+    entities: ["src/entities/**/*.ts"], 
+    // entities: [isProduction ? "dist/entities/**/*.js" : "src/entities/**/*.ts"],
+    migrations: [
         isProduction ? "dist/migrations/**/*.js" : "src/migrations/**/*.ts",
     ], subscribers: [] }));

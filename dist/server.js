@@ -43,7 +43,7 @@ const dotenv = __importStar(require("dotenv"));
 const error_logger_1 = require("./utils/error-logger");
 dotenv.config();
 (0, error_logger_1.installErrorLogger)();
-const PORT = process.env.PORT || 3000;
+const PORT = process.env.PORT || 8000;
 // Initialize database and start server
 data_source_1.AppDataSource.initialize()
     .then(() => {
@@ -55,3 +55,4 @@ data_source_1.AppDataSource.initialize()
     .catch((error) => {
     console.error("Database connection failed", error);
 });
+console.log("Registered entities:", data_source_1.AppDataSource.entityMetadatas.map((e) => e.name));

@@ -35,13 +35,22 @@ const order_entity_1 = require("../entities/order.entity");
 const product_dto_1 = require("../dto/product.dto");
 const product_service_1 = require("../services/product.service");
 const api_error_1 = require("../utils/api-error");
+const typeorm_1 = require("typeorm");
 exports.DOWNLOAD_DIR = path_1.default.resolve(process.cwd(), process.env.DOWNLOAD_DIR || "private-downloads");
 exports.DownloadController = {
-    list: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    list: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a, _b;
         try {
-            res.json(yield data_source_1.AppDataSource.getRepository(download_entity_1.Download).find({
+            const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const page = Math.max(parseInt(String((_a = req.query.page) !== null && _a !== void 0 ? _a : "1"), 10) || 1, 1);
+            const limit = Math.max(parseInt(String((_b = req.query.limit) !== null && _b !== void 0 ? _b : "10"), 10) || 10, 1);
+            const [downloads, total] = yield data_source_1.AppDataSource.getRepository(download_entity_1.Download).findAndCount({
+                where: q ? { name: (0, typeorm_1.ILike)(`%${q}%`) } : undefined,
                 order: { name: "ASC" },
-            }));
+                skip: (page - 1) * limit,
+                take: limit,
+            });
+            res.json({ data: downloads, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);

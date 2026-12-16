@@ -64,6 +64,10 @@ const getPermission = (req, action) => {
     return (_b = (_a = req.user) === null || _a === void 0 ? void 0 : _a.permissions) === null || _b === void 0 ? void 0 : _b.some((permission) => permission.resource === "wholesale-order-request" &&
         permission.action === action);
 };
+const parseStatuses = (status) => (Array.isArray(status) ? status : [status])
+    .flatMap((value) => String(value).split(","))
+    .map((value) => value.trim())
+    .filter(Boolean);
 const formatWholesaleRequestResponse = (request) => {
     if (!request) {
         return null;
@@ -87,16 +91,23 @@ exports.WholesaleOrderController = {
     }),
     getMyRequests: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { status, from, to, page = "1", limit = "10" } = req.query;
+            const { status, from, to, search: q, page = "1", limit = "10" } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
             const where = { userId: req.user.id };
             if (status) {
-                where.status = status;
+                const statuses = parseStatuses(status);
+                if (statuses.length === 1)
+                    where.status = statuses[0];
+                else if (statuses.length > 1)
+                    where.status = (0, typeorm_1.In)(statuses);
             }
             const dateRange = buildDateRange(from, to);
             if (dateRange) {
                 where.createdAt = dateRange;
+            }
+            if (typeof q === "string" && q.trim()) {
+                where.requestNumber = (0, typeorm_1.ILike)(`%${q.trim()}%`);
             }
             const [requests, total] = yield wholesaleOrderRequestRepository.findAndCount({
                 where,
@@ -122,16 +133,23 @@ exports.WholesaleOrderController = {
     }),
     getAllRequests: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { status, from, to, page = "1", limit = "10" } = req.query;
+            const { status, from, to, search: q, page = "1", limit = "10" } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
             const where = {};
             if (status) {
-                where.status = status;
+                const statuses = parseStatuses(status);
+                if (statuses.length === 1)
+                    where.status = statuses[0];
+                else if (statuses.length > 1)
+                    where.status = (0, typeorm_1.In)(statuses);
             }
             const dateRange = buildDateRange(from, to);
             if (dateRange) {
                 where.createdAt = dateRange;
+            }
+            if (typeof q === "string" && q.trim()) {
+                where.requestNumber = (0, typeorm_1.ILike)(`%${q.trim()}%`);
             }
             const [requests, total] = yield wholesaleOrderRequestRepository.findAndCount({
                 where,

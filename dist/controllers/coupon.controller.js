@@ -60,7 +60,31 @@ exports.CouponController = {
     }),
     getCoupons: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { search, page = "1", limit = "10", } = req.query;
+            const { search, date, startDate, endDate, page = "1", limit = "10", } = req.query;
+            const filterDate = typeof date === "string" ? date.trim() : "";
+            const filterStartDate = typeof startDate === "string" ? startDate.trim() : "";
+            const filterEndDate = typeof endDate === "string" ? endDate.trim() : "";
+            const isDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+            if (filterDate && !isDate(filterDate)) {
+                res.status(400).json({ message: "date must use YYYY-MM-DD format" });
+                return;
+            }
+            if (filterStartDate && !isDate(filterStartDate)) {
+                res.status(400).json({ message: "startDate must use YYYY-MM-DD format" });
+                return;
+            }
+            if (filterEndDate && !isDate(filterEndDate)) {
+                res.status(400).json({ message: "endDate must use YYYY-MM-DD format" });
+                return;
+            }
+            if (filterDate && (filterStartDate || filterEndDate)) {
+                res.status(400).json({ message: "Use date or startDate/endDate" });
+                return;
+            }
+            if (filterStartDate && filterEndDate && filterStartDate > filterEndDate) {
+                res.status(400).json({ message: "endDate must not precede startDate" });
+                return;
+            }
             const currentPage = Math.max(parseInt(page, 10) || 1, 1);
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (currentPage - 1) * take;
@@ -73,6 +97,14 @@ exports.CouponController = {
           )`, {
                     search: searchValue,
                 });
+            }
+            const rangeStart = filterDate || filterStartDate;
+            const rangeEnd = filterDate || filterEndDate;
+            if (rangeStart) {
+                query.andWhere("coupon.dateEnd >= :rangeStart", { rangeStart });
+            }
+            if (rangeEnd) {
+                query.andWhere("coupon.dateStart <= :rangeEnd", { rangeEnd });
             }
             query
                 .orderBy("coupon.createdAt", "DESC");

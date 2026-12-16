@@ -80,30 +80,44 @@ exports.OrderController = {
     // Admin: Get all users' orders
     adminGetAllOrders: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { page = 1, limit = 10, status, from, to } = req.query;
-            const skip = (parseInt(page) - 1) * parseInt(limit);
+            const { page = 1, limit = 10, status, from, to, search: q } = req.query;
+            const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+            const take = Math.max(parseInt(limit, 10) || 10, 1);
+            const skip = (currentPage - 1) * take;
             const where = {};
             if (status) {
-                where.status = status;
+                const statuses = (Array.isArray(status) ? status : [status])
+                    .flatMap((value) => String(value).split(","))
+                    .map((value) => value.trim())
+                    .filter(Boolean);
+                if (statuses.length === 1) {
+                    where.status = statuses[0];
+                }
+                else if (statuses.length > 1) {
+                    where.status = (0, typeorm_1.In)(statuses);
+                }
             }
             const dateRange = buildDateRange(from, to);
             if (dateRange) {
                 where.createdAt = dateRange;
+            }
+            if (typeof q === "string" && q.trim()) {
+                where.orderNumber = (0, typeorm_1.ILike)(`%${q.trim()}%`);
             }
             const [orders, total] = yield orderRepository.findAndCount({
                 where,
                 relations: ["items", "user"],
                 order: { createdAt: "DESC" },
                 skip,
-                take: parseInt(limit),
+                take,
             });
             res.status(200).json({
                 orders,
                 pagination: {
                     total,
-                    page: parseInt(page),
-                    limit: parseInt(limit),
-                    totalPages: Math.ceil(total / parseInt(limit)),
+                    page: currentPage,
+                    limit: take,
+                    totalPages: Math.ceil(total / take),
                 },
             });
         }

@@ -17,6 +17,7 @@ exports.createCustomerApproval = createCustomerApproval;
 exports.reviewCustomerApproval = reviewCustomerApproval;
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
+const typeorm_1 = require("typeorm");
 const data_source_1 = require("../data-source");
 const customer_approval_entity_1 = require("../entities/customer-approval.entity");
 const customer_group_entity_1 = require("../entities/customer-group.entity");
@@ -125,12 +126,29 @@ function customerApprovalQuery(input) {
             status,
         });
     }
-    const searchFilters = [
-        ["search", "customer.fullname"],
+    if (q.search !== undefined) {
+        if (q.search.length > 255) {
+            throw new api_error_1.ApiError(400, "Invalid search");
+        }
+        const searchValue = q.search.trim().replace(/[\\%_]/g, "\\$&");
+        qb.andWhere(new typeorm_1.Brackets((where) => {
+            where
+                .where("customer.fullname ILIKE :search ESCAPE '\\'", {
+                search: `%${searchValue}%`,
+            })
+                .orWhere("customer.email ILIKE :search ESCAPE '\\'", {
+                search: `%${searchValue}%`,
+            })
+                .orWhere("customerGroup.name ILIKE :search ESCAPE '\\'", {
+                search: `%${searchValue}%`,
+            });
+        }));
+    }
+    // Keep the specific filters available for existing clients.
+    for (const [key, column] of [
         ["email", "customer.email"],
         ["customerGroup", "customerGroup.name"],
-    ];
-    for (const [key, column] of searchFilters) {
+    ]) {
         if (q[key] !== undefined) {
             if (q[key].length > 255) {
                 throw new api_error_1.ApiError(400, `Invalid ${key}`);

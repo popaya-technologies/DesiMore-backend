@@ -10,6 +10,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.RecipeCategoryController = void 0;
+const typeorm_1 = require("typeorm");
 const data_source_1 = require("../data-source");
 const recipe_category_entity_1 = require("../entities/recipe-category.entity");
 const recipe_entity_1 = require("../entities/recipe.entity");
@@ -31,6 +32,30 @@ exports.RecipeCategoryController = {
         });
         res.json({ data: categories });
     })),
+    searchCategories: handle((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+        if (!q) {
+            throw new api_error_1.ApiError(400, "Query parameter search is required");
+        }
+        const { page = "1", limit = "10" } = req.query;
+        const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+        const take = Math.max(parseInt(limit, 10) || 10, 1);
+        const [categories, total] = yield data_source_1.AppDataSource.getRepository(recipe_category_entity_1.RecipeCategory).findAndCount({
+            where: { name: (0, typeorm_1.ILike)(`%${q}%`), isActive: true },
+            order: { sortOrder: "ASC", name: "ASC", id: "ASC" },
+            skip: (currentPage - 1) * take,
+            take,
+        });
+        res.json({
+            data: categories,
+            meta: {
+                total,
+                page: currentPage,
+                limit: take,
+                totalPages: Math.ceil(total / take),
+            },
+        });
+    })),
     create: handle((req, res) => __awaiter(void 0, void 0, void 0, function* () {
         const category = yield new recipe_category_service_1.RecipeCategoryService().save(req.body);
         res.status(201).json(category);
@@ -48,21 +73,28 @@ exports.RecipeCategoryController = {
         }
         res.json(category);
     })),
-    list: handle((_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    list: handle((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a, _b;
         const repository = data_source_1.AppDataSource.getRepository(recipe_category_entity_1.RecipeCategory);
-        const categories = yield repository.find({
+        const q = typeof req.query.search === "string" ? req.query.search.trim() : "";
+        const page = Math.max(parseInt(String((_a = req.query.page) !== null && _a !== void 0 ? _a : "1"), 10) || 1, 1);
+        const limit = Math.max(parseInt(String((_b = req.query.limit) !== null && _b !== void 0 ? _b : "10"), 10) || 10, 1);
+        const [categories, total] = yield repository.findAndCount({
+            where: q ? { name: (0, typeorm_1.ILike)(`%${q}%`) } : undefined,
             order: {
                 sortOrder: "ASC",
                 name: "ASC",
             },
+            skip: (page - 1) * limit,
+            take: limit,
         });
         res.json({
             data: categories,
             meta: {
-                total: categories.length,
-                page: 1,
-                limit: categories.length,
-                totalPages: categories.length ? 1 : 0,
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
             },
         });
     })),

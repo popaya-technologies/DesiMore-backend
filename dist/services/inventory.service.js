@@ -42,10 +42,13 @@ const reserveCartInventory = (manager, cart, wholesale) => __awaiter(void 0, voi
         const product = item.product;
         const productDeducted = wholesale || product.subtractStock !== false;
         if (productDeducted) {
-            if (wholesale)
+            if (wholesale) {
                 product.wholesaleQuantity -= item.quantity;
-            else
+            }
+            else {
                 product.quantity = String(Number(product.quantity) - item.quantity);
+                product.inStock = Number(product.quantity) > 0;
+            }
         }
         const optionValueIds = [];
         for (const selection of item.selectedOptions || []) {
@@ -88,8 +91,10 @@ const releaseInventory = (manager, reservations) => __awaiter(void 0, void 0, vo
             if (row.productDeducted) {
                 if (row.wholesale)
                     product.wholesaleQuantity += row.quantity;
-                else
+                else {
                     product.quantity = String(Number(product.quantity) + row.quantity);
+                    product.inStock = Number(product.quantity) > 0;
+                }
             }
             for (const option of options)
                 for (const value of option.values)

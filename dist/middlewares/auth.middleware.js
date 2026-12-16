@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.authenticate = void 0;
 const jwt_1 = require("../utils/jwt");
+const helper_1 = require("../utils/helper");
 const data_source_1 = require("../data-source");
 const user_entity_1 = require("../entities/user.entity");
 const rbac_service_1 = require("../services/rbac.service");
@@ -18,14 +19,47 @@ const system_user_entity_1 = require("../entities/system-user.entity");
 const userRepository = data_source_1.AppDataSource.getRepository(user_entity_1.User);
 const systemUserRepository = data_source_1.AppDataSource.getRepository(system_user_entity_1.SystemUser);
 const authenticate = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c, _d;
+    var _a, _b, _c, _d, _e, _f;
     try {
-        const accessToken = req.cookies.accessToken;
-        if (!accessToken) {
-            res.status(401).json({ message: "Access token missing" });
-            return;
+        const accessToken = (_a = req === null || req === void 0 ? void 0 : req.cookies) === null || _a === void 0 ? void 0 : _a.accessToken;
+        const refreshToken = (_b = req === null || req === void 0 ? void 0 : req.cookies) === null || _b === void 0 ? void 0 : _b.refreshToken;
+        let decoded;
+        if (accessToken) {
+            decoded = (0, jwt_1.verifyAccessToken)(accessToken);
         }
-        const decoded = (0, jwt_1.verifyAccessToken)(accessToken);
+        else {
+            if (!refreshToken) {
+                res.status(401).json({ message: "Access token missing" });
+                return;
+            }
+            const refreshPayload = (0, jwt_1.verifyRefreshToken)(refreshToken);
+            if (refreshPayload.accountType === "system-user") {
+                const systemUser = yield systemUserRepository.findOne({
+                    where: { id: refreshPayload.userId, isActive: true },
+                });
+                if (!systemUser) {
+                    res.status(401).json({ message: "Invalid refresh token" });
+                    return;
+                }
+                const tokens = (0, helper_1.setTokens)(res, systemUser.id, systemUser.email, "system-user");
+                decoded = (0, jwt_1.verifyAccessToken)(tokens.accessToken);
+            }
+            else {
+                const user = yield userRepository.findOne({
+                    where: { id: refreshPayload.userId },
+                    select: ["id", "email", "refreshToken"],
+                });
+                if (!user || user.refreshToken !== refreshToken) {
+                    res.status(401).json({ message: "Invalid refresh token" });
+                    return;
+                }
+                const tokens = (0, helper_1.setTokens)(res, user.id, user.email, "user");
+                yield userRepository.update(user.id, {
+                    refreshToken: tokens.refreshToken,
+                });
+                decoded = (0, jwt_1.verifyAccessToken)(tokens.accessToken);
+            }
+        }
         if (decoded.accountType === "system-user") {
             const systemUser = yield systemUserRepository.findOne({
                 where: { id: decoded.userId, isActive: true },
@@ -35,8 +69,8 @@ const authenticate = (req, res, next) => __awaiter(void 0, void 0, void 0, funct
                 res.status(401).json({ message: "System user not found or disabled" });
                 return;
             }
-            const accessPermissions = (_b = (_a = systemUser.userGroup) === null || _a === void 0 ? void 0 : _a.accessPermissions) !== null && _b !== void 0 ? _b : [];
-            const modifyPermissions = (_d = (_c = systemUser.userGroup) === null || _c === void 0 ? void 0 : _c.modifyPermissions) !== null && _d !== void 0 ? _d : [];
+            const accessPermissions = (_d = (_c = systemUser.userGroup) === null || _c === void 0 ? void 0 : _c.accessPermissions) !== null && _d !== void 0 ? _d : [];
+            const modifyPermissions = (_f = (_e = systemUser.userGroup) === null || _e === void 0 ? void 0 : _e.modifyPermissions) !== null && _f !== void 0 ? _f : [];
             req.user = Object.assign(Object.assign({}, systemUser), { accountType: "system-user", userRole: "system-user", accessPermissions,
                 modifyPermissions, permissions: [
                     ...accessPermissions.map((resource) => ({ resource, action: "read" })),
