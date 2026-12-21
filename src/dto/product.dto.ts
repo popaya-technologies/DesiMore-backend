@@ -19,12 +19,6 @@ import {
 import { Type, Transform } from "class-transformer";
 export const LENGTH_CLASSES = ["inch", "centimeter", "millimeter"];
 export const WEIGHT_CLASSES = ["pound", "kilogram", "gram", "ounce"];
-export const STOCK_STATUSES = [
-  "out_of_stock",
-  "in_stock",
-  "pre_order",
-  "2_3_days",
-];
 export const OPTION_TYPES = [
   "checkbox",
   "select",
@@ -36,7 +30,6 @@ export const OPTION_TYPES = [
   "time",
   "datetime",
 ];
-export const CUSTOMER_GROUPS = ["default", "wholesaler"];
 const optional = (_: unknown, value: unknown) => value !== undefined;
 const nullable = (_: unknown, value: unknown) =>
   value !== undefined && value !== null;
@@ -83,7 +76,8 @@ export class OptionDto {
 }
 export class DiscountDto {
   @ValidateIf(optional) @IsUUID() id?: string;
-  @IsIn(CUSTOMER_GROUPS) customerGroup: string;
+  // Must be an existing customer group (checked in the product service).
+  @IsUUID() customerGroupId: string;
   @IsInt() @Min(1) @Max(2147483647) quantity: number;
   @IsInt() @Min(0) priority: number;
   @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99999999.99) price: number;
@@ -242,7 +236,8 @@ export class CreateProductDto {
   @ValidateIf(optional) @IsString() @MaxLength(100) wholesaleLengthClass?: string;
   @ValidateIf(optional) @IsString() @MaxLength(100) weightClass?: string;
   @ValidateIf(optional) @IsString() @MaxLength(100) wholesaleWeightClass?: string;
-  @ValidateIf(optional) @IsIn(STOCK_STATUSES) outOfStockStatus?: string;
+  // Legacy: a stock status name or key (e.g. "in_stock"); prefer stockStatusId.
+  @ValidateIf(optional) @IsString() @MaxLength(255) outOfStockStatus?: string;
   @ValidateIf(optional) @IsUUID() stockStatusId?: string;
   @ValidateIf(nullable) @IsUUID() brandId?: string | null;
   @ValidateIf(nullable) @IsUUID() taxClassId?: string | null;

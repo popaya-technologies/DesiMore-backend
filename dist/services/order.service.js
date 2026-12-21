@@ -43,7 +43,7 @@ const createRetailOrder = (userId, input) => __awaiter(void 0, void 0, void 0, f
         throw new api_error_1.ApiError(400, "Invalid order data", errors);
     return data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
         var _a;
-        yield manager
+        const user = yield manager
             .getRepository(user_entity_1.User)
             .findOneOrFail({
             where: { id: userId },
@@ -59,7 +59,7 @@ const createRetailOrder = (userId, input) => __awaiter(void 0, void 0, void 0, f
         });
         if (!(cart === null || cart === void 0 ? void 0 : cart.items.length))
             throw new api_error_1.ApiError(400, "Cart is empty");
-        const inventoryReservations = yield (0, inventory_service_1.reserveCartInventory)(manager, cart, false);
+        const inventoryReservations = yield (0, inventory_service_1.reserveCartInventory)(manager, cart, yield (0, product_pricing_service_1.resolvePricingContext)(manager, user.customerGroupId, false));
         const defaultOrderStatus = yield manager.getRepository(order_status_entity_1.OrderStatus).findOne({
             where: { isDefault: true, isActive: true },
         });

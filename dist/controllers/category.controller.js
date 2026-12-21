@@ -290,9 +290,12 @@ exports.CategoryController = {
     //Get all Categories (admin - includes empty categories)
     getAllCategoriesAdmin: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { active, page = "1", limit = "10", search: q } = req.query;
-            const take = Math.max(parseInt(limit, 10) || 10, 1);
-            const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
+            const { active, page = "1", limit, search: q } = req.query;
+            // No limit in the query means return every matching category.
+            const paginate = limit !== undefined && limit !== "";
+            const take = paginate ? Math.max(parseInt(limit, 10) || 10, 1) : undefined;
+            const currentPage = paginate ? Math.max(parseInt(page, 10) || 1, 1) : 1;
+            const skip = take ? (currentPage - 1) * take : undefined;
             const qb = categoryRepository
                 .createQueryBuilder("category")
                 .leftJoinAndSelect("category.parentCategory", "parentCategory");
@@ -311,9 +314,9 @@ exports.CategoryController = {
                 data: categories,
                 meta: {
                     total,
-                    page: Math.max(parseInt(page, 10) || 1, 1),
-                    limit: take,
-                    totalPages: Math.ceil(total / take),
+                    page: currentPage,
+                    limit: take !== null && take !== void 0 ? take : total,
+                    totalPages: take ? Math.ceil(total / take) : total > 0 ? 1 : 0,
                 },
             });
         }

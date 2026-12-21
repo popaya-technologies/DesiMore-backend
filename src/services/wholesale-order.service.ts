@@ -14,7 +14,7 @@ import { ApiError } from "../utils/api-error";
 import { cartRelations } from "./cart.service";
 import { reserveCartInventory, releaseInventory } from "./inventory.service";
 import { generateWholesaleRequestNumber } from "../utils/reference-number.util";
-import { roundMoney, freight } from "./product-pricing.service";
+import { roundMoney, freight, resolvePricingContext } from "./product-pricing.service";
 export const createWholesaleRequest = async (userId: string, input: any) => {
   const dto = plainToInstance(CreateWholesaleOrderRequestDto, input);
   const errors = await validate(dto, {
@@ -25,7 +25,7 @@ export const createWholesaleRequest = async (userId: string, input: any) => {
   if (errors.length || !dto.shippingAddress)
     throw new ApiError(400, "Invalid wholesale request", errors);
   return AppDataSource.transaction(async (manager) => {
-    await manager
+    const user = await manager
       .getRepository(User)
       .findOneOrFail({
         where: { id: userId },
@@ -43,7 +43,7 @@ export const createWholesaleRequest = async (userId: string, input: any) => {
     const inventoryReservations = await reserveCartInventory(
       manager,
       cart,
-      true,
+      await resolvePricingContext(manager, user.customerGroupId, true),
     );
     const request = manager.getRepository(WholesaleOrderRequest).create({
       userId,

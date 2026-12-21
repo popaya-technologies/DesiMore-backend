@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.ProductDiscount = void 0;
 const typeorm_1 = require("typeorm");
 const product_entity_1 = require("./product.entity");
+const customer_group_entity_1 = require("./customer-group.entity");
 let ProductDiscount = class ProductDiscount {
 };
 exports.ProductDiscount = ProductDiscount;
@@ -29,8 +30,13 @@ __decorate([
     __metadata("design:type", product_entity_1.Product)
 ], ProductDiscount.prototype, "product", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ length: 30 }),
+    (0, typeorm_1.Column)("uuid"),
     __metadata("design:type", String)
+], ProductDiscount.prototype, "customerGroupId", void 0);
+__decorate([
+    (0, typeorm_1.ManyToOne)(() => customer_group_entity_1.CustomerGroup, { onDelete: "RESTRICT" }),
+    (0, typeorm_1.JoinColumn)({ name: "customerGroupId" }),
+    __metadata("design:type", customer_group_entity_1.CustomerGroup)
 ], ProductDiscount.prototype, "customerGroup", void 0);
 __decorate([
     (0, typeorm_1.Column)("integer"),

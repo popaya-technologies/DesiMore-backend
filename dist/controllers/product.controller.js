@@ -51,6 +51,7 @@ const XLSX = __importStar(require("xlsx"));
 const product_service_1 = require("../services/product.service");
 const api_error_1 = require("../utils/api-error");
 const product_dto_1 = require("../dto/product.dto");
+const customer_group_entity_1 = require("../entities/customer-group.entity");
 const length_class_entity_1 = require("../entities/length-class.entity");
 const stock_status_entity_1 = require("../entities/stock-status.entity");
 const tax_class_entity_1 = require("../entities/tax-class.entity");
@@ -95,7 +96,7 @@ exports.ProductController = {
     }),
     getFormOptions: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const [stockStatuses, taxClasses, lengthClasses, weightClasses] = yield Promise.all([
+            const [stockStatuses, taxClasses, lengthClasses, weightClasses, customerGroups] = yield Promise.all([
                 data_source_1.AppDataSource.getRepository(stock_status_entity_1.StockStatus).find({
                     order: { name: "ASC" },
                 }),
@@ -108,6 +109,10 @@ exports.ProductController = {
                 }),
                 data_source_1.AppDataSource.getRepository(weight_class_entity_1.WeightClass).find({
                     order: { weightTitle: "ASC" },
+                }),
+                data_source_1.AppDataSource.getRepository(customer_group_entity_1.CustomerGroup).find({
+                    select: ["id", "name"],
+                    order: { sortOrder: "ASC", name: "ASC" },
                 }),
             ]);
             // Products store a class as its lowercase title (e.g. "pound").
@@ -125,7 +130,7 @@ exports.ProductController = {
                 stockStatuses,
                 taxClasses,
                 optionTypes: product_dto_1.OPTION_TYPES,
-                customerGroups: product_dto_1.CUSTOMER_GROUPS,
+                customerGroups,
                 manufacturerEndpoint: "/api/brands",
                 categoryEndpoint: "/api/categories/all",
                 downloadEndpoint: "/api/downloads",
@@ -140,7 +145,7 @@ exports.ProductController = {
     // Get All Products (Public)
     getProducts: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { category, search: q, active, page = "1", limit = "10", minPrice, maxPrice, sort, outOfStockStatus, status, } = req.query;
+            const { category, search: q, active, page = "1", limit = "10", minPrice, maxPrice, sort, stockStatusId, outOfStockStatus, status, } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
             // 1. First get the product IDs that match our filters
@@ -162,15 +167,17 @@ exports.ProductController = {
                     isActive: true,
                 });
             }
-            const requestedStockStatus = typeof outOfStockStatus === "string"
-                ? outOfStockStatus.trim()
-                : typeof status === "string"
-                    ? status.trim()
-                    : "";
+            // Stock status filter: an id, a name or a legacy key such as "in_stock".
+            const requestedStockStatus = [stockStatusId, outOfStockStatus, status]
+                .find((value) => typeof value === "string" && value.trim());
             if (requestedStockStatus) {
-                baseQuery.andWhere("product.outOfStockStatus = :outOfStockStatus", {
-                    outOfStockStatus: requestedStockStatus,
-                });
+                const match = yield (0, product_service_1.findStockStatus)(data_source_1.AppDataSource.manager, requestedStockStatus);
+                if (match)
+                    baseQuery.andWhere("product.stockStatusId = :stockStatusId", {
+                        stockStatusId: match.id,
+                    });
+                else
+                    baseQuery.andWhere("1 = 0");
             }
             if (!isNaN(min)) {
                 baseQuery.andWhere("product.price >= :minPrice", { minPrice: min });

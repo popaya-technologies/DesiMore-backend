@@ -7,7 +7,8 @@ import { User } from "../entities/user.entity";
 import { ApiError } from "../utils/api-error";
 import {
   quoteProduct,
-  isWholesaler,
+  pricingContextFor,
+  PricingContext,
   selectionKey,
   effectivePrice,
   freight,
@@ -31,7 +32,8 @@ export const cartSummary = (cart: Cart) => ({
     total: Number(cart.wholesaleTotal),
   },
 });
-export const calculateCart = (cart: Cart) => {
+// wholesaleGroupId: customer group whose discounts apply to the wholesale summary.
+export const calculateCart = (cart: Cart, wholesaleGroupId: string | null) => {
   cart.calculateTotal();
   cart.wholesaleSubtotal = roundMoney(
     cart.items.reduce(
@@ -39,7 +41,7 @@ export const calculateCart = (cart: Cart) => {
         sum +
         (item.product.wholesalePrice == null
           ? 0
-          : effectivePrice(item.product, item.quantity, true) +
+          : effectivePrice(item.product, item.quantity, true, wholesaleGroupId) +
             (item.selectedOptions || []).reduce(
               (n, o) => n + Number(o.priceAdjustment || 0),
               0,
@@ -83,7 +85,8 @@ export const loadCart = async (
   if (!cart) throw new ApiError(404, "Cart not found");
   return cart;
 };
-export const repriceCart = (cart: Cart, wholesale: boolean) => {
+export const repriceCart = (cart: Cart, pricing: PricingContext) => {
+  const { wholesale } = pricing;
   const totals = new Map<string, number>();
   const quotes = new Map<CartItem, ReturnType<typeof quoteProduct>>();
   const optionTotals = new Map<string, number>();
@@ -102,6 +105,7 @@ export const repriceCart = (cart: Cart, wholesale: boolean) => {
       item.quantity,
       item.selectedOptions || [],
       wholesale,
+      pricing.customerGroupId,
     );
     const available = Number(
       wholesale ? item.product.wholesaleQuantity : item.product.quantity,
@@ -124,7 +128,7 @@ export const repriceCart = (cart: Cart, wholesale: boolean) => {
     item.price = result.price;
     item.selectedOptions = result.selectedOptions;
   }
-  calculateCart(cart);
+  calculateCart(cart, pricing.wholesaleGroupId);
   if (
     [cart.total, cart.wholesaleTotal].some(
       (value) => !Number.isFinite(Number(value)) || Number(value) > 99999999.99,
@@ -174,7 +178,7 @@ export const addCartItem = async (
             selectedOptions,
           }),
       );
-    repriceCart(cart, isWholesaler(user));
+    repriceCart(cart, await pricingContextFor(manager, user));
     await manager.getRepository(Cart).save(cart);
     return cartSummary(cart);
   });

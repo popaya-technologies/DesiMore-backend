@@ -4,14 +4,19 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
   MaxLength,
   MinLength,
 } from "class-validator";
+
+const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+const USERNAME_MESSAGE = "Username may contain only letters, numbers, and underscores";
 
 export class CreateSystemUserDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
+  @Matches(USERNAME_PATTERN, { message: USERNAME_MESSAGE })
   username!: string;
 
   @IsUUID()
@@ -51,6 +56,7 @@ export class UpdateSystemUserDto {
   @IsString()
   @MinLength(1)
   @MaxLength(100)
+  @Matches(USERNAME_PATTERN, { message: USERNAME_MESSAGE })
   username!: string;
 
   @IsUUID()

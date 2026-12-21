@@ -7,7 +7,8 @@ const auth_middleware_1 = require("../middlewares/auth.middleware");
 const rbac_middleware_1 = require("../middlewares/rbac.middleware");
 const router = (0, express_1.Router)();
 router.post("/register", auth_controller_1.AuthController.register);
-router.post("/register/wholesaler", auth_controller_1.AuthController.registerWholesaler);
+// Wholesale accounts get wholesale pricing, so only staff may create them.
+router.post("/register/wholesaler", auth_middleware_1.authenticate, rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("user", "create"), auth_controller_1.AuthController.registerWholesaler);
 router.post("/login", auth_controller_1.AuthController.login);
 router.post("/logout", auth_controller_1.AuthController.logout);
 router.post("/refresh-token", auth_controller_1.AuthController.refreshToken);

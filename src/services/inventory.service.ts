@@ -3,6 +3,7 @@ import { Product } from "../entities/product.entity";
 import { ProductOption } from "../entities/product-option.entity";
 import { Cart } from "../entities/cart.entity";
 import { repriceCart } from "./cart.service";
+import { PricingContext } from "./product-pricing.service";
 import { ApiError } from "../utils/api-error";
 export interface InventoryReservation {
   productId: string;
@@ -14,8 +15,9 @@ export interface InventoryReservation {
 export const reserveCartInventory = async (
   manager: EntityManager,
   cart: Cart,
-  wholesale: boolean,
+  pricing: PricingContext,
 ): Promise<InventoryReservation[]> => {
+  const { wholesale } = pricing;
   const ids = [...new Set(cart.items.map((i) => i.productId))].sort();
   const products = new Map<string, Product>();
   for (const id of ids) {
@@ -35,7 +37,7 @@ export const reserveCartInventory = async (
     products.set(id, product);
   }
   for (const item of cart.items) item.product = products.get(item.productId);
-  repriceCart(cart, wholesale);
+  repriceCart(cart, pricing);
   const reservations: InventoryReservation[] = [];
   for (const item of cart.items) {
     const product = item.product;

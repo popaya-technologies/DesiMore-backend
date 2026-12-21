@@ -105,15 +105,15 @@ export class CreateStoreDto {
   @IsOptional()
   useCustomerTaxAddress?: string;
 
-  // Option - Account
-  @IsString()
+  // Option - Account: existing customer group ids (checked in the controller).
+  @IsUUID()
   @IsOptional()
-  customerGroup?: string;
+  customerGroupId?: string;
 
   @IsArray()
-  @IsString({ each: true })
+  @IsUUID("all", { each: true })
   @IsOptional()
-  customerGroups?: string[];
+  customerGroupIds?: string[];
 
   @IsString()
   @IsOptional()
@@ -259,14 +259,14 @@ export class UpdateStoreDto {
   @IsOptional()
   useCustomerTaxAddress?: string;
 
-  @IsString()
+  @IsUUID()
   @IsOptional()
-  customerGroup?: string;
+  customerGroupId?: string;
 
   @IsArray()
-  @IsString({ each: true })
+  @IsUUID("all", { each: true })
   @IsOptional()
-  customerGroups?: string[];
+  customerGroupIds?: string[];
 
   @IsString()
   @IsOptional()

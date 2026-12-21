@@ -11,6 +11,8 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AdminUpdateCustomerDto = exports.AdminCreateCustomerDto = exports.ADMIN_CUSTOMER_ROLES = exports.UpdateProfileDto = void 0;
 const class_validator_1 = require("class-validator");
+const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+const USERNAME_MESSAGE = "Username may contain only letters, numbers, and underscores";
 class UpdateProfileDto {
 }
 exports.UpdateProfileDto = UpdateProfileDto;
@@ -32,6 +34,7 @@ __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.MinLength)(3),
     (0, class_validator_1.MaxLength)(50),
+    (0, class_validator_1.Matches)(USERNAME_PATTERN, { message: USERNAME_MESSAGE }),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateProfileDto.prototype, "username", void 0);
@@ -67,6 +70,7 @@ __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.MinLength)(3),
     (0, class_validator_1.MaxLength)(50),
+    (0, class_validator_1.Matches)(USERNAME_PATTERN, { message: USERNAME_MESSAGE }),
     __metadata("design:type", String)
 ], AdminCreateCustomerDto.prototype, "username", void 0);
 __decorate([

@@ -9,8 +9,52 @@ import {
 import { ILike } from "typeorm";
 import { ApiError, respondError } from "../utils/api-error";
 import { SystemLanguage } from "../entities/system-language.entity";
+import { CustomerGroup } from "../entities/customer-group.entity";
+import {
+  getDefaultCustomerGroupId,
+  resolveCustomerGroups,
+} from "../services/customer-group.service";
 
 const storeRepository = AppDataSource.getRepository(Store);
+const storeRelations = {
+  systemLanguage: true,
+  customerGroup: true,
+  customerGroups: true,
+} as const;
+
+// Adds customerGroupIds so the admin form can preselect the store's groups.
+const storeResponse = (store: Store) => ({
+  ...store,
+  customerGroupIds: (store.customerGroups ?? []).map((group) => group.id),
+});
+
+// Default group (falls back to the store's current one, then "Customer") plus
+// the groups offered; the default group is always one of them.
+const resolveAccountGroups = async (
+  customerGroupId: string | undefined,
+  customerGroupIds: string[] | undefined,
+  current?: Store,
+) => {
+  const defaultId =
+    customerGroupId ??
+    current?.customerGroupId ??
+    (await getDefaultCustomerGroupId("customer"));
+  const [customerGroup] = await resolveCustomerGroups(
+    [defaultId],
+    "customerGroupId",
+  );
+  const offered = await resolveCustomerGroups(
+    customerGroupIds ?? current?.customerGroups?.map((group) => group.id) ?? [],
+    "customerGroupIds",
+  );
+  return {
+    customerGroupId: customerGroup.id,
+    customerGroup,
+    customerGroups: offered.some((group) => group.id === customerGroup.id)
+      ? offered
+      : [customerGroup, ...offered],
+  };
+};
 
 export const StoreController = {
   // Create Store
@@ -45,6 +89,11 @@ export const StoreController = {
       if (!systemLanguage) {
         throw new ApiError(400, "Select an enabled language");
       }
+
+      const accountGroups = await resolveAccountGroups(
+        storeData.customerGroupId,
+        storeData.customerGroupIds,
+      );
 
       // Keep only one default store
       if (storeData.isDefault === true) {
@@ -88,10 +137,7 @@ export const StoreController = {
         useCustomerTaxAddress:
           storeData.useCustomerTaxAddress?.trim() ?? "",
 
-        customerGroup:
-          storeData.customerGroup?.trim() || "Default",
-        customerGroups:
-          storeData.customerGroups ?? ["Default"],
+        ...accountGroups,
         accountTerms:
           storeData.accountTerms?.trim() ?? "",
 
@@ -122,7 +168,7 @@ export const StoreController = {
 
       await storeRepository.save(store);
 
-      res.status(201).json(store);
+      res.status(201).json(storeResponse(store));
     } catch (error) {
       respondError(res, error);
     }
@@ -173,7 +219,7 @@ export const StoreController = {
       if (where.length > 0) {
         const result = await storeRepository.findAndCount({
           where,
-          relations: { systemLanguage: true },
+          relations: storeRelations,
           order: {
             isDefault: "DESC",
             createdAt: "DESC",
@@ -186,7 +232,7 @@ export const StoreController = {
         total = result[1];
       } else {
         const result = await storeRepository.findAndCount({
-          relations: { systemLanguage: true },
+          relations: storeRelations,
           order: {
             isDefault: "DESC",
             createdAt: "DESC",
@@ -205,7 +251,7 @@ export const StoreController = {
       );
 
       res.json({
-        data: stores,
+        data: stores.map(storeResponse),
         meta: {
           total,
           page: currentPage,
@@ -225,7 +271,7 @@ export const StoreController = {
         where: {
           id: req.params.id,
         },
-        relations: { systemLanguage: true },
+        relations: storeRelations,
       });
 
       if (!store) {
@@ -235,7 +281,7 @@ export const StoreController = {
         return;
       }
 
-      res.json(store);
+      res.json(storeResponse(store));
     } catch (error) {
       respondError(res, error);
     }
@@ -248,6 +294,7 @@ export const StoreController = {
         where: {
           id: req.params.id,
         },
+        relations: { customerGroups: true },
       });
 
       if (!store) {
@@ -286,6 +333,16 @@ export const StoreController = {
           throw new ApiError(400, "Select an enabled language");
         }
       }
+
+      const accountGroups =
+        storeData.customerGroupId !== undefined ||
+        storeData.customerGroupIds !== undefined
+          ? await resolveAccountGroups(
+              storeData.customerGroupId,
+              storeData.customerGroupIds,
+              store,
+            )
+          : null;
 
       if (storeData.isDefault === true) {
         await storeRepository
@@ -398,10 +455,10 @@ export const StoreController = {
             ? storeData.useCustomerTaxAddress.trim()
             : store.useCustomerTaxAddress,
 
-        customerGroup:
-          storeData.customerGroup !== undefined
-            ? storeData.customerGroup.trim()
-            : store.customerGroup,
+        ...(accountGroups ?? {
+          customerGroupId: store.customerGroupId,
+          customerGroups: store.customerGroups,
+        }),
 
         accountTerms:
           storeData.accountTerms !== undefined
@@ -436,7 +493,7 @@ export const StoreController = {
 
       await storeRepository.save(store);
 
-      res.json(store);
+      res.json(storeResponse(store));
     } catch (error) {
       respondError(res, error);
     }
@@ -444,11 +501,17 @@ export const StoreController = {
 
   getFormOptions: async (_req: Request, res: Response) => {
     try {
-      const languages = await AppDataSource.getRepository(SystemLanguage).find({
-        order: { sortOrder: "ASC", languageName: "ASC" },
-      });
+      const [languages, customerGroups] = await Promise.all([
+        AppDataSource.getRepository(SystemLanguage).find({
+          order: { sortOrder: "ASC", languageName: "ASC" },
+        }),
+        AppDataSource.getRepository(CustomerGroup).find({
+          select: ["id", "name"],
+          order: { sortOrder: "ASC", name: "ASC" },
+        }),
+      ]);
 
-      res.json({ languages });
+      res.json({ languages, customerGroups });
     } catch (error) {
       respondError(res, error);
     }

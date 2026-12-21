@@ -1,5 +1,6 @@
 import { plainToInstance } from "class-transformer";
 import { isDateString, validate } from "class-validator";
+import { EntityManager, In } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { CustomerGroup } from "../entities/customer-group.entity";
 import { CreateCustomerGroupDto, UpdateCustomerGroupDto } from "../dto/customer-group.dto";
@@ -52,6 +53,65 @@ export function customerGroupQuery(query: any) {
   qb.orderBy("customerGroup." + sortBy, direction).addOrderBy("customerGroup.id", "ASC");
   return { qb, page, limit };
 }
+// Groups new accounts join automatically, keyed by account kind.
+export const DEFAULT_CUSTOMER_GROUPS = {
+  customer: "Customer",
+  wholesaler: "Wholesaler",
+} as const;
+export type DefaultCustomerGroupKind = keyof typeof DEFAULT_CUSTOMER_GROUPS;
+
+// Id of the default group for an account kind, or null if an admin removed it.
+export async function findDefaultCustomerGroupId(
+  kind: DefaultCustomerGroupKind,
+  manager: EntityManager = AppDataSource.manager,
+): Promise<string | null> {
+  const row = await manager
+    .getRepository(CustomerGroup)
+    .createQueryBuilder("customerGroup")
+    .select(["customerGroup.id"])
+    .where("LOWER(customerGroup.name) = LOWER(:name)", { name: DEFAULT_CUSTOMER_GROUPS[kind] })
+    .getOne();
+  return row?.id ?? null;
+}
+
+// Loads the customer groups with these ids; rejects any id that does not exist.
+export async function resolveCustomerGroups(
+  ids: string[],
+  label: string,
+  manager: EntityManager = AppDataSource.manager,
+): Promise<CustomerGroup[]> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const rows = await manager.getRepository(CustomerGroup).findBy({ id: In(unique) });
+  if (rows.length !== unique.length) throw new ApiError(400, "Invalid " + label);
+  return rows;
+}
+
+// Id of the default group for an account kind; creates the group if an admin removed it.
+export async function getDefaultCustomerGroupId(
+  kind: DefaultCustomerGroupKind,
+  manager: EntityManager = AppDataSource.manager,
+): Promise<string> {
+  const name = DEFAULT_CUSTOMER_GROUPS[kind];
+  const repo = manager.getRepository(CustomerGroup);
+  const find = () =>
+    repo.createQueryBuilder("customerGroup")
+      .where("LOWER(customerGroup.name) = LOWER(:name)", { name })
+      .getOne();
+  const existing = await find();
+  if (existing) return existing.id;
+  try {
+    return (await repo.save(repo.create({ name }))).id;
+  } catch (error) {
+    // Another request created it at the same time.
+    if (error.code === "23505") {
+      const created = await find();
+      if (created) return created.id;
+    }
+    throw error;
+  }
+}
+
 export class CustomerGroupService {
   constructor(private db = AppDataSource) {}
   async save(input: unknown, id?: string) {

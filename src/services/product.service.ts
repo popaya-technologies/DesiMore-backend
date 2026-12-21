@@ -22,6 +22,33 @@ import { CreateProductDto } from "../dto/product.dto";
 import { ApiError } from "../utils/api-error";
 import { StockStatus } from "../entities/stock-status.entity";
 import { getDefaultSystemLanguage } from "./system-language.service";
+import { resolveCustomerGroups } from "./customer-group.service";
+
+// Key form of a stock status name, kept in the legacy products.outOfStockStatus
+// column: "In Stock" -> "in_stock", "2-3 Days" -> "2_3_days".
+export const stockStatusKey = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 30);
+
+// Finds a stock status by id, name (any case) or key; null if none matches.
+export const findStockStatus = async (
+  manager: EntityManager,
+  value: string,
+): Promise<StockStatus | null> => {
+  const text = value.trim();
+  if (!text) return null;
+  const statuses = await manager.getRepository(StockStatus).find();
+  return (
+    statuses.find((s) => s.id === text) ??
+    statuses.find((s) => s.name.trim().toLowerCase() === text.toLowerCase()) ??
+    statuses.find((s) => stockStatusKey(s.name) === stockStatusKey(text)) ??
+    null
+  );
+};
 
 export const PRODUCT_RELATIONS = [
   "categories",
@@ -62,7 +89,6 @@ const scalars = [
   "package",
   "minimumQuantity",
   "subtractStock",
-  "outOfStockStatus",
   "stockStatusId",
   "requiresShipping",
   "dateAvailable",
@@ -188,7 +214,31 @@ export const deleteProductWithSeo = async (id: string) =>
       store: DEFAULT_SEO_STORE,
       languageId: defaultLanguage.id,
     });
-    await productRepo.remove(product);
+    // Remove only transient cart references. Order items are deliberately
+    // preserved so historical and pending orders remain intact.
+    await manager.getRepository("cart_items").delete({ productId: id });
+
+    // Remove other catalog/user-facing links to the unavailable product.
+    // Product data itself is retained so the product can be restored later.
+    await manager.getRepository("wishlist_items").delete({ productId: id });
+    await manager.query(
+      `DELETE FROM "product_related" WHERE "productId" = $1 OR "relatedProductId" = $1`,
+      [id],
+    );
+    await manager.query(
+      `DELETE FROM "product_categories" WHERE "productId" = $1`,
+      [id],
+    );
+    await manager.query(
+      `DELETE FROM "product_downloads" WHERE "productId" = $1`,
+      [id],
+    );
+    await manager.query(
+      `DELETE FROM "message_products" WHERE "productId" = $1`,
+      [id],
+    );
+
+    await productRepo.softRemove(product);
   });
 export const cleanRichText = (value: string) =>
   sanitizeHtml(value, {
@@ -490,6 +540,17 @@ export const saveProduct = async (
     if (!product) throw new ApiError(404, "Product not found");
     for (const key of scalars)
       if (dto[key] !== undefined) (product as any)[key] = dto[key];
+    if (dto.title !== undefined) {
+      const duplicate = await repo
+        .createQueryBuilder("product")
+        .where("LOWER(TRIM(product.title)) = LOWER(TRIM(:title))", {
+          title: dto.title,
+        })
+        .andWhere(id ? "product.id <> :id" : "1 = 1", { id })
+        .getOne();
+      if (duplicate)
+        throw new ApiError(409, "A product with this title already exists");
+    }
     if ((!id || dto.quantity !== undefined) && dto.inStock === undefined)
       product.inStock = Number(product.quantity) > 0;
     for (const [key, kind] of [
@@ -505,6 +566,15 @@ export const saveProduct = async (
         await resolveIds(manager, StockStatus, [dto.stockStatusId], "stockStatusId")
       )[0];
       product.stockStatusId = product.stockStatus.id;
+    } else if (dto.outOfStockStatus !== undefined) {
+      const status = await findStockStatus(manager, dto.outOfStockStatus);
+      if (!status)
+        throw new ApiError(
+          400,
+          `Unknown stock status "${dto.outOfStockStatus}". Add it in Localisation first.`,
+        );
+      product.stockStatus = status;
+      product.stockStatusId = status.id;
     } else if (!id && !product.stockStatusId) {
       const statusRepository = manager.getRepository(StockStatus);
       product.stockStatus =
@@ -518,6 +588,10 @@ export const saveProduct = async (
       }
       product.stockStatusId = product.stockStatus.id;
     }
+    // Keep the legacy key column in step with the stock status just set.
+    if (product.stockStatus)
+      product.outOfStockStatus =
+        stockStatusKey(product.stockStatus.name) || "out_of_stock";
     if (dto.summary !== undefined) product.summary = cleanRichText(dto.summary);
     if (dto.unitsPerCarton !== undefined)
       product.wholesaleOrderQuantity =
@@ -600,7 +674,12 @@ export const saveProduct = async (
         }),
       );
     }
-    if (dto.discounts !== undefined)
+    if (dto.discounts !== undefined) {
+      await resolveCustomerGroups(
+        dto.discounts.map((row) => row.customerGroupId),
+        "discount customerGroupId",
+        manager,
+      );
       await replaceRows(
         manager,
         ProductDiscount,
@@ -612,6 +691,7 @@ export const saveProduct = async (
           dateEnd: row.dateEnd || null,
         }),
       );
+    }
     if (dto.options !== undefined) {
       const masterOptions = await resolveIds(
         manager,

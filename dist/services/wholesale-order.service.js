@@ -34,7 +34,7 @@ const createWholesaleRequest = (userId, input) => __awaiter(void 0, void 0, void
     if (errors.length || !dto.shippingAddress)
         throw new api_error_1.ApiError(400, "Invalid wholesale request", errors);
     return data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
-        yield manager
+        const user = yield manager
             .getRepository(user_entity_1.User)
             .findOneOrFail({
             where: { id: userId },
@@ -50,7 +50,7 @@ const createWholesaleRequest = (userId, input) => __awaiter(void 0, void 0, void
         });
         if (!(cart === null || cart === void 0 ? void 0 : cart.items.length))
             throw new api_error_1.ApiError(400, "Cart is empty");
-        const inventoryReservations = yield (0, inventory_service_1.reserveCartInventory)(manager, cart, true);
+        const inventoryReservations = yield (0, inventory_service_1.reserveCartInventory)(manager, cart, yield (0, product_pricing_service_1.resolvePricingContext)(manager, user.customerGroupId, true));
         const request = manager.getRepository(wholesale_order_request_entity_1.WholesaleOrderRequest).create({
             userId,
             requestNumber: yield (0, reference_number_util_1.generateWholesaleRequestNumber)(manager),

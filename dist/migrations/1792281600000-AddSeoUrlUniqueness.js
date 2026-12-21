@@ -33,8 +33,25 @@ class AddSeoUrlUniqueness1792281600000 {
         END IF;
       END $$
     `);
-            yield queryRunner.query(`ALTER TABLE "seo_urls" ADD CONSTRAINT "UQ_seo_url_keyword_scope" UNIQUE ("store", "language", "keyword")`);
-            yield queryRunner.query(`ALTER TABLE "seo_urls" ADD CONSTRAINT "UQ_seo_url_query_scope" UNIQUE ("store", "language", "query")`);
+            // This migration may be resumed against databases where the constraints
+            // were created manually but the migration row was never recorded.
+            yield queryRunner.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'UQ_seo_url_keyword_scope'
+        ) THEN
+          ALTER TABLE "seo_urls" ADD CONSTRAINT "UQ_seo_url_keyword_scope"
+            UNIQUE ("store", "language", "keyword");
+        END IF;
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint WHERE conname = 'UQ_seo_url_query_scope'
+        ) THEN
+          ALTER TABLE "seo_urls" ADD CONSTRAINT "UQ_seo_url_query_scope"
+            UNIQUE ("store", "language", "query");
+        END IF;
+      END $$
+    `);
         });
     }
     down(queryRunner) {

@@ -32,12 +32,13 @@ const cartSummary = (cart) => (Object.assign(Object.assign({}, cart), { wholesal
         total: Number(cart.wholesaleTotal),
     } }));
 exports.cartSummary = cartSummary;
-const calculateCart = (cart) => {
+// wholesaleGroupId: customer group whose discounts apply to the wholesale summary.
+const calculateCart = (cart, wholesaleGroupId) => {
     cart.calculateTotal();
     cart.wholesaleSubtotal = (0, product_pricing_service_1.roundMoney)(cart.items.reduce((sum, item) => sum +
         (item.product.wholesalePrice == null
             ? 0
-            : (0, product_pricing_service_1.effectivePrice)(item.product, item.quantity, true) +
+            : (0, product_pricing_service_1.effectivePrice)(item.product, item.quantity, true, wholesaleGroupId) +
                 (item.selectedOptions || []).reduce((n, o) => n + Number(o.priceAdjustment || 0), 0)) *
             item.quantity, 0));
     cart.wholesaleDiscount = (0, product_pricing_service_1.roundMoney)(cart.wholesaleSubtotal * 0.02);
@@ -68,7 +69,8 @@ const loadCart = (manager_1, userId_1, type_1, ...args_1) => __awaiter(void 0, [
     return cart;
 });
 exports.loadCart = loadCart;
-const repriceCart = (cart, wholesale) => {
+const repriceCart = (cart, pricing) => {
+    const { wholesale } = pricing;
     const totals = new Map();
     const quotes = new Map();
     const optionTotals = new Map();
@@ -79,7 +81,7 @@ const repriceCart = (cart, wholesale) => {
                 optionTotals.set(id, (optionTotals.get(id) || 0) + item.quantity);
     }
     for (const item of cart.items) {
-        const result = (0, product_pricing_service_1.quoteProduct)(item.product, item.quantity, item.selectedOptions || [], wholesale);
+        const result = (0, product_pricing_service_1.quoteProduct)(item.product, item.quantity, item.selectedOptions || [], wholesale, pricing.customerGroupId);
         const available = Number(wholesale ? item.product.wholesaleQuantity : item.product.quantity);
         if ((wholesale || item.product.subtractStock !== false) &&
             totals.get(item.productId) > available)
@@ -95,7 +97,7 @@ const repriceCart = (cart, wholesale) => {
         item.price = result.price;
         item.selectedOptions = result.selectedOptions;
     }
-    (0, exports.calculateCart)(cart);
+    (0, exports.calculateCart)(cart, pricing.wholesaleGroupId);
     if ([cart.total, cart.wholesaleTotal].some((value) => !Number.isFinite(Number(value)) || Number(value) > 99999999.99))
         throw new api_error_1.ApiError(400, "Cart total exceeds the supported limit");
 };
@@ -129,7 +131,7 @@ const addCartItem = (user_1, productId_1, quantity_1, ...args_1) => __awaiter(vo
                 quantity,
                 selectedOptions,
             }));
-        (0, exports.repriceCart)(cart, (0, product_pricing_service_1.isWholesaler)(user));
+        (0, exports.repriceCart)(cart, yield (0, product_pricing_service_1.pricingContextFor)(manager, user));
         yield manager.getRepository(cart_entity_1.Cart).save(cart);
         return (0, exports.cartSummary)(cart);
     }));

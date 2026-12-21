@@ -8,7 +8,8 @@ import weightClassRoutes from "./routes/weight-class.routes";
 import lengthClassRoutes from "./routes/length-class.routes";
 import returnStatusRoutes from "./routes/return-status.routes";
 import customerGroupRoutes from "./routes/customer-group.routes";
-import customerApprovalRoutes from "./routes/customer-approval.routes";
+// Customer approval is not in use for now; re-enable both lines to restore it.
+// import customerApprovalRoutes from "./routes/customer-approval.routes";
 import cookieParser from "cookie-parser";
 import authRoutes from "./routes/auth.routes";
 import rbacRoutes from "./routes/rbac.routes";
@@ -130,7 +131,7 @@ app.use("/api/weight-classes", weightClassRoutes);
 app.use("/api/backup", backupRoutes);
 app.use("/api/error-logs", errorLogRoutes);
 app.use("/api/customer-groups", customerGroupRoutes);
-app.use("/api/customer-approvals", customerApprovalRoutes);
+// app.use("/api/customer-approvals", customerApprovalRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/rbac", rbacRoutes);
 app.use("/api/products", productRoutes);

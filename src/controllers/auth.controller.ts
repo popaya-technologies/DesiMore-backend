@@ -19,6 +19,11 @@ import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
 import { RBACService } from "../services/rbac.service";
 import { Brackets } from "typeorm";
+import { getDefaultCustomerGroupId } from "../services/customer-group.service";
+
+const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+const isValidUsername = (value: unknown): value is string =>
+  typeof value === "string" && USERNAME_PATTERN.test(value.trim());
 
 const userRepository = AppDataSource.getRepository(User);
 const systemUserRepository = AppDataSource.getRepository(SystemUser);
@@ -33,6 +38,7 @@ const profileSelect: Array<keyof User> = [
   "phone",
   "avatar",
   "userRole",
+  "customerGroupId",
   "createdAt",
   "updatedAt",
 ];
@@ -102,7 +108,10 @@ export const AuthController = {
       }
 
       const user = new User();
-      user.userRole = dto.user_role;
+      // Admin-created shoppers are stored as "customer" ("user" is accepted
+      // from older clients) and join the "Customer" group.
+      user.userRole = "customer";
+      user.customerGroupId = await getDefaultCustomerGroupId("customer");
       user.avatar = "";
       user.username = username;
       user.firstname = dto.firstname.trim();
@@ -173,9 +182,10 @@ export const AuthController = {
       if (username) user.username = username;
       if (email) user.email = email;
       if (phone) user.phone = phone;
-      // Wholesalers keep their role; User <-> Customer may be switched.
-      if (dto.user_role && user.userRole !== "wholesaler") {
-        user.userRole = dto.user_role;
+      // Wholesalers keep their role; every other shopper is a "customer"
+      // (this also upgrades legacy "user" accounts when edited).
+      if (user.userRole !== "wholesaler") {
+        user.userRole = "customer";
       }
       if (dto.password) user.setPassword(dto.password);
       await userRepository.save(user);
@@ -196,9 +206,18 @@ export const AuthController = {
       const { username, firstname, lastname, email, phone, password } =
         req.body;
 
+      if (!isValidUsername(username)) {
+        res.status(400).json({
+          message: "Username may contain only letters, numbers, and underscores",
+        });
+        return;
+      }
+      const normalizedUsername = username.trim().toLowerCase();
+      const normalizedEmail = String(email ?? "").trim().toLowerCase();
+
       // Check if username or email already exists
       const existingUser = await userRepository.findOne({
-        where: [{ username }, { email }, { phone }],
+        where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
       });
 
       if (existingUser) {
@@ -210,12 +229,14 @@ export const AuthController = {
 
       // Create user entity
       const user = new User();
-      user.userRole = "user";
+      user.userRole = "customer";
+      // Every self-registered shopper joins the "Customer" group.
+      user.customerGroupId = await getDefaultCustomerGroupId("customer");
       user.avatar = "";
-      user.username = username;
+      user.username = normalizedUsername;
       user.firstname = firstname;
       user.lastname = lastname;
-      user.email = email;
+      user.email = normalizedEmail;
       user.phone = phone;
       user.setPassword(password);
 
@@ -236,9 +257,18 @@ export const AuthController = {
       const { username, firstname, lastname, email, phone, password } =
         req.body;
 
+      if (!isValidUsername(username)) {
+        res.status(400).json({
+          message: "Username may contain only letters, numbers, and underscores",
+        });
+        return;
+      }
+      const normalizedUsername = username.trim().toLowerCase();
+      const normalizedEmail = String(email ?? "").trim().toLowerCase();
+
       // Check if username, email, or phone already exists
       const existingUser = await userRepository.findOne({
-        where: [{ username }, { email }, { phone }],
+        where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
       });
 
       if (existingUser) {
@@ -260,11 +290,13 @@ export const AuthController = {
       // Create user with wholesaler role
       const user = new User();
       user.userRole = "wholesaler";
+      // Every wholesaler joins the "Wholesaler" group.
+      user.customerGroupId = await getDefaultCustomerGroupId("wholesaler");
       user.avatar = "";
-      user.username = username;
+      user.username = normalizedUsername;
       user.firstname = firstname;
       user.lastname = lastname;
-      user.email = email;
+      user.email = normalizedEmail;
       user.phone = phone;
       user.setPassword(password);
 
@@ -294,8 +326,13 @@ export const AuthController = {
         .toLowerCase();
       const password = String(req.body.password ?? "");
 
+      // Keep email and username namespaces separate. Otherwise a customer
+      // username equal to a system user's email could authenticate as either.
+      const isEmailIdentifier = identifier.includes("@");
       const user = await userRepository.findOne({
-        where: [{ email: identifier }, { username: identifier }],
+        where: isEmailIdentifier
+          ? { email: identifier }
+          : { username: identifier },
         select: [
           "id",
           "firstname",
@@ -329,12 +366,15 @@ export const AuthController = {
         return;
       }
 
-      const systemUser = await systemUserRepository
+      const systemUserQuery = systemUserRepository
         .createQueryBuilder("systemUser")
         .addSelect("systemUser.password")
-        .leftJoinAndSelect("systemUser.userGroup", "userGroup")
-        .where("LOWER(systemUser.email) = :identifier", { identifier })
-        .orWhere("LOWER(systemUser.username) = :identifier", { identifier })
+        .leftJoinAndSelect("systemUser.userGroup", "userGroup");
+      const systemUser = await systemUserQuery
+        .where(
+          `LOWER(systemUser.${isEmailIdentifier ? "email" : "username"}) = :identifier`,
+          { identifier },
+        )
         .getOne();
 
       if (!systemUser || !(await systemUser.comparePassword(password))) {
@@ -557,6 +597,7 @@ export const AuthController = {
       const page = Math.max(parseInt(String(req.query.page ?? "1"), 10) || 1, 1);
       const limit = Math.max(parseInt(String(req.query.limit ?? "10"), 10) || 10, 1);
       const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+      const userRole = typeof req.query.userRole === "string" ? req.query.userRole.trim() : "";
       const qb = userRepository.createQueryBuilder("user").select([
         "user.id",
         "user.firstname",
@@ -564,14 +605,18 @@ export const AuthController = {
         "user.email",
         "user.avatar",
         "user.userRole",
+        "user.customerGroupId",
         "user.createdAt",
         "user.updatedAt",
       ]);
-      qb.andWhere("user.userRole IN (:...customerRoles)", {
-        customerRoles: ["user"],
-      });
+
       if (search) {
         qb.andWhere(new Brackets((sub) => sub.where("user.firstname ILIKE :search", { search: `%${search}%` }).orWhere("user.lastname ILIKE :search").orWhere("user.email ILIKE :search").orWhere("user.username ILIKE :search")));
+      }
+      if(userRole){
+        // "user" (legacy) and "customer" are the same kind of shopper.
+        const roles = ["user", "customer"].includes(userRole) ? ["user", "customer"] : [userRole];
+        qb.andWhere("user.userRole IN (:...roles)", { roles });
       }
       const [users, total] = await qb.orderBy("user.createdAt", "DESC").skip((page - 1) * limit).take(limit).getManyAndCount();
       res.status(200).json({ data: users, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
@@ -807,6 +852,7 @@ export const AuthController = {
           "phone",
           "avatar",
           "userRole",
+          "customerGroupId",
           "createdAt",
           "updatedAt",
         ],

@@ -32,6 +32,9 @@ const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
 const rbac_service_1 = require("../services/rbac.service");
 const typeorm_1 = require("typeorm");
+const customer_group_service_1 = require("../services/customer-group.service");
+const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+const isValidUsername = (value) => typeof value === "string" && USERNAME_PATTERN.test(value.trim());
 const userRepository = data_source_1.AppDataSource.getRepository(user_entity_1.User);
 const systemUserRepository = data_source_1.AppDataSource.getRepository(system_user_entity_1.SystemUser);
 const profileSelect = [
@@ -44,6 +47,7 @@ const profileSelect = [
     "phone",
     "avatar",
     "userRole",
+    "customerGroupId",
     "createdAt",
     "updatedAt",
 ];
@@ -103,7 +107,10 @@ exports.AuthController = {
                 return;
             }
             const user = new user_entity_1.User();
-            user.userRole = dto.user_role;
+            // Admin-created shoppers are stored as "customer" ("user" is accepted
+            // from older clients) and join the "Customer" group.
+            user.userRole = "customer";
+            user.customerGroupId = yield (0, customer_group_service_1.getDefaultCustomerGroupId)("customer");
             user.avatar = "";
             user.username = username;
             user.firstname = dto.firstname.trim();
@@ -172,9 +179,10 @@ exports.AuthController = {
                 user.email = email;
             if (phone)
                 user.phone = phone;
-            // Wholesalers keep their role; User <-> Customer may be switched.
-            if (dto.user_role && user.userRole !== "wholesaler") {
-                user.userRole = dto.user_role;
+            // Wholesalers keep their role; every other shopper is a "customer"
+            // (this also upgrades legacy "user" accounts when edited).
+            if (user.userRole !== "wholesaler") {
+                user.userRole = "customer";
             }
             if (dto.password)
                 user.setPassword(dto.password);
@@ -193,9 +201,17 @@ exports.AuthController = {
     register: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { username, firstname, lastname, email, phone, password } = req.body;
+            if (!isValidUsername(username)) {
+                res.status(400).json({
+                    message: "Username may contain only letters, numbers, and underscores",
+                });
+                return;
+            }
+            const normalizedUsername = username.trim().toLowerCase();
+            const normalizedEmail = String(email !== null && email !== void 0 ? email : "").trim().toLowerCase();
             // Check if username or email already exists
             const existingUser = yield userRepository.findOne({
-                where: [{ username }, { email }, { phone }],
+                where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
             });
             if (existingUser) {
                 res.status(400).json({
@@ -205,12 +221,14 @@ exports.AuthController = {
             }
             // Create user entity
             const user = new user_entity_1.User();
-            user.userRole = "user";
+            user.userRole = "customer";
+            // Every self-registered shopper joins the "Customer" group.
+            user.customerGroupId = yield (0, customer_group_service_1.getDefaultCustomerGroupId)("customer");
             user.avatar = "";
-            user.username = username;
+            user.username = normalizedUsername;
             user.firstname = firstname;
             user.lastname = lastname;
-            user.email = email;
+            user.email = normalizedEmail;
             user.phone = phone;
             user.setPassword(password);
             yield userRepository.save(user);
@@ -226,9 +244,17 @@ exports.AuthController = {
     registerWholesaler: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { username, firstname, lastname, email, phone, password } = req.body;
+            if (!isValidUsername(username)) {
+                res.status(400).json({
+                    message: "Username may contain only letters, numbers, and underscores",
+                });
+                return;
+            }
+            const normalizedUsername = username.trim().toLowerCase();
+            const normalizedEmail = String(email !== null && email !== void 0 ? email : "").trim().toLowerCase();
             // Check if username, email, or phone already exists
             const existingUser = yield userRepository.findOne({
-                where: [{ username }, { email }, { phone }],
+                where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
             });
             if (existingUser) {
                 res.status(400).json({
@@ -247,11 +273,13 @@ exports.AuthController = {
             // Create user with wholesaler role
             const user = new user_entity_1.User();
             user.userRole = "wholesaler";
+            // Every wholesaler joins the "Wholesaler" group.
+            user.customerGroupId = yield (0, customer_group_service_1.getDefaultCustomerGroupId)("wholesaler");
             user.avatar = "";
-            user.username = username;
+            user.username = normalizedUsername;
             user.firstname = firstname;
             user.lastname = lastname;
-            user.email = email;
+            user.email = normalizedEmail;
             user.phone = phone;
             user.setPassword(password);
             yield userRepository.save(user);
@@ -273,8 +301,13 @@ exports.AuthController = {
                 .trim()
                 .toLowerCase();
             const password = String((_c = req.body.password) !== null && _c !== void 0 ? _c : "");
+            // Keep email and username namespaces separate. Otherwise a customer
+            // username equal to a system user's email could authenticate as either.
+            const isEmailIdentifier = identifier.includes("@");
             const user = yield userRepository.findOne({
-                where: [{ email: identifier }, { username: identifier }],
+                where: isEmailIdentifier
+                    ? { email: identifier }
+                    : { username: identifier },
                 select: [
                     "id",
                     "firstname",
@@ -304,12 +337,12 @@ exports.AuthController = {
                 });
                 return;
             }
-            const systemUser = yield systemUserRepository
+            const systemUserQuery = systemUserRepository
                 .createQueryBuilder("systemUser")
                 .addSelect("systemUser.password")
-                .leftJoinAndSelect("systemUser.userGroup", "userGroup")
-                .where("LOWER(systemUser.email) = :identifier", { identifier })
-                .orWhere("LOWER(systemUser.username) = :identifier", { identifier })
+                .leftJoinAndSelect("systemUser.userGroup", "userGroup");
+            const systemUser = yield systemUserQuery
+                .where(`LOWER(systemUser.${isEmailIdentifier ? "email" : "username"}) = :identifier`, { identifier })
                 .getOne();
             if (!systemUser || !(yield systemUser.comparePassword(password))) {
                 res.status(401).json({ message: "Invalid credentials" });
@@ -501,6 +534,7 @@ exports.AuthController = {
             const page = Math.max(parseInt(String((_a = req.query.page) !== null && _a !== void 0 ? _a : "1"), 10) || 1, 1);
             const limit = Math.max(parseInt(String((_b = req.query.limit) !== null && _b !== void 0 ? _b : "10"), 10) || 10, 1);
             const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
+            const userRole = typeof req.query.userRole === "string" ? req.query.userRole.trim() : "";
             const qb = userRepository.createQueryBuilder("user").select([
                 "user.id",
                 "user.firstname",
@@ -508,14 +542,17 @@ exports.AuthController = {
                 "user.email",
                 "user.avatar",
                 "user.userRole",
+                "user.customerGroupId",
                 "user.createdAt",
                 "user.updatedAt",
             ]);
-            qb.andWhere("user.userRole IN (:...customerRoles)", {
-                customerRoles: ["user"],
-            });
             if (search) {
                 qb.andWhere(new typeorm_1.Brackets((sub) => sub.where("user.firstname ILIKE :search", { search: `%${search}%` }).orWhere("user.lastname ILIKE :search").orWhere("user.email ILIKE :search").orWhere("user.username ILIKE :search")));
+            }
+            if (userRole) {
+                // "user" (legacy) and "customer" are the same kind of shopper.
+                const roles = ["user", "customer"].includes(userRole) ? ["user", "customer"] : [userRole];
+                qb.andWhere("user.userRole IN (:...roles)", { roles });
             }
             const [users, total] = yield qb.orderBy("user.createdAt", "DESC").skip((page - 1) * limit).take(limit).getManyAndCount();
             res.status(200).json({ data: users, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } });
@@ -715,6 +752,7 @@ exports.AuthController = {
                     "phone",
                     "avatar",
                     "userRole",
+                    "customerGroupId",
                     "createdAt",
                     "updatedAt",
                 ],

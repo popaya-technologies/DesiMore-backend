@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Store = void 0;
 const typeorm_1 = require("typeorm");
 const system_language_entity_1 = require("./system-language.entity");
+const customer_group_entity_1 = require("./customer-group.entity");
 let Store = class Store {
 };
 exports.Store = Store;
@@ -172,18 +173,20 @@ __decorate([
     __metadata("design:type", String)
 ], Store.prototype, "useCustomerTaxAddress", void 0);
 __decorate([
-    (0, typeorm_1.Column)({
-        type: "varchar",
-        length: 150,
-        default: "Default",
-    }),
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
     __metadata("design:type", String)
+], Store.prototype, "customerGroupId", void 0);
+__decorate([
+    (0, typeorm_1.ManyToOne)(() => customer_group_entity_1.CustomerGroup, { onDelete: "RESTRICT", nullable: true }),
+    (0, typeorm_1.JoinColumn)({ name: "customerGroupId" }),
+    __metadata("design:type", customer_group_entity_1.CustomerGroup)
 ], Store.prototype, "customerGroup", void 0);
 __decorate([
-    (0, typeorm_1.Column)({
-        type: "text",
-        array: true,
-        default: () => "ARRAY[]::text[]",
+    (0, typeorm_1.ManyToMany)(() => customer_group_entity_1.CustomerGroup),
+    (0, typeorm_1.JoinTable)({
+        name: "store_customer_groups",
+        joinColumn: { name: "storeId" },
+        inverseJoinColumn: { name: "customerGroupId" },
     }),
     __metadata("design:type", Array)
 ], Store.prototype, "customerGroups", void 0);

@@ -106,11 +106,13 @@ export class ReviewController {
         text: dto.text.trim(),
         rating: dto.rating,
         dateAdded: new Date().toISOString().slice(0, 10),
-        isActive: false,
+        // The user is authenticated, so their review is active immediately.
+        // Staff can still deactivate or reactivate it through the update endpoint.
+        isActive: true,
       });
 
       await reviewRepository.save(review);
-      res.status(201).json({ message: "Your review was submitted for approval" });
+      res.status(201).json({ message: "Your review was submitted successfully" });
     } catch (error) {
       console.error("Submit product review error:", error);
       res.status(500).json({ message: "Failed to submit review" });

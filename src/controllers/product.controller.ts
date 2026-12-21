@@ -12,9 +12,11 @@ import {
   getProductSeoKeyword,
   deleteProductWithSeo,
   attachProductSeoKeywords,
+  findStockStatus,
 } from "../services/product.service";
 import { respondError } from "../utils/api-error";
-import { OPTION_TYPES, CUSTOMER_GROUPS } from "../dto/product.dto";
+import { OPTION_TYPES } from "../dto/product.dto";
+import { CustomerGroup } from "../entities/customer-group.entity";
 import { LengthClass } from "../entities/length-class.entity";
 import { StockStatus } from "../entities/stock-status.entity";
 import { TaxClass } from "../entities/tax-class.entity";
@@ -68,7 +70,7 @@ export const ProductController = {
 
   getFormOptions: async (_req: Request, res: Response) => {
     try {
-      const [stockStatuses, taxClasses, lengthClasses, weightClasses] =
+      const [stockStatuses, taxClasses, lengthClasses, weightClasses, customerGroups] =
         await Promise.all([
           AppDataSource.getRepository(StockStatus).find({
             order: { name: "ASC" },
@@ -82,6 +84,10 @@ export const ProductController = {
           }),
           AppDataSource.getRepository(WeightClass).find({
             order: { weightTitle: "ASC" },
+          }),
+          AppDataSource.getRepository(CustomerGroup).find({
+            select: ["id", "name"],
+            order: { sortOrder: "ASC", name: "ASC" },
           }),
         ]);
 
@@ -100,7 +106,7 @@ export const ProductController = {
         stockStatuses,
         taxClasses,
         optionTypes: OPTION_TYPES,
-        customerGroups: CUSTOMER_GROUPS,
+        customerGroups,
         manufacturerEndpoint: "/api/brands",
         categoryEndpoint: "/api/categories/all",
         downloadEndpoint: "/api/downloads",
@@ -125,6 +131,7 @@ export const ProductController = {
         minPrice,
         maxPrice,
         sort,
+        stockStatusId,
         outOfStockStatus,
         status,
       } = req.query;
@@ -157,16 +164,21 @@ export const ProductController = {
         });
       }
 
-      const requestedStockStatus =
-        typeof outOfStockStatus === "string"
-          ? outOfStockStatus.trim()
-          : typeof status === "string"
-            ? status.trim()
-            : "";
+      // Stock status filter: an id, a name or a legacy key such as "in_stock".
+      const requestedStockStatus = [stockStatusId, outOfStockStatus, status]
+        .find((value) => typeof value === "string" && value.trim()) as
+        | string
+        | undefined;
       if (requestedStockStatus) {
-        baseQuery.andWhere("product.outOfStockStatus = :outOfStockStatus", {
-          outOfStockStatus: requestedStockStatus,
-        });
+        const match = await findStockStatus(
+          AppDataSource.manager,
+          requestedStockStatus,
+        );
+        if (match)
+          baseQuery.andWhere("product.stockStatusId = :stockStatusId", {
+            stockStatusId: match.id,
+          });
+        else baseQuery.andWhere("1 = 0");
       }
 
       if (!isNaN(min as any)) {

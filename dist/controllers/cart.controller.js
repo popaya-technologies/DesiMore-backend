@@ -66,10 +66,11 @@ const mutate = (operation) => (req, res) => __awaiter(void 0, void 0, void 0, fu
             }
             else
                 item.quantity = dto.quantity;
+            const pricing = yield (0, product_pricing_service_1.pricingContextFor)(manager, req.user);
             if (operation === "update" && dto.quantity > 0)
-                (0, cart_service_1.repriceCart)(cart, (0, product_pricing_service_1.isWholesaler)(req.user));
+                (0, cart_service_1.repriceCart)(cart, pricing);
             else
-                (0, cart_service_1.calculateCart)(cart);
+                (0, cart_service_1.calculateCart)(cart, pricing.wholesaleGroupId);
             yield manager.getRepository(cart_entity_1.Cart).save(cart);
             return (0, cart_service_1.cartSummary)(cart);
         }));
@@ -86,14 +87,15 @@ exports.CartController = {
                 const cart = yield (0, cart_service_1.loadCart)(manager, req.user.id, cartType(req.query.type));
                 // Allow the user to inspect/remove unavailable items; checkout always revalidates.
                 let validationErrors = [];
+                const pricing = yield (0, product_pricing_service_1.pricingContextFor)(manager, req.user);
                 try {
-                    (0, cart_service_1.repriceCart)(cart, (0, product_pricing_service_1.isWholesaler)(req.user));
+                    (0, cart_service_1.repriceCart)(cart, pricing);
                 }
                 catch (error) {
                     if (!(error instanceof api_error_1.ApiError))
                         throw error;
                     validationErrors = [error.message];
-                    (0, cart_service_1.calculateCart)(cart);
+                    (0, cart_service_1.calculateCart)(cart, pricing.wholesaleGroupId);
                 }
                 yield manager.getRepository(cart_entity_1.Cart).save(cart);
                 return Object.assign(Object.assign({}, (0, cart_service_1.cartSummary)(cart)), { validationErrors });

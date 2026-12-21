@@ -9,11 +9,15 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.CustomerGroupService = void 0;
+exports.CustomerGroupService = exports.DEFAULT_CUSTOMER_GROUPS = void 0;
 exports.validateCustomerGroup = validateCustomerGroup;
 exports.customerGroupQuery = customerGroupQuery;
+exports.findDefaultCustomerGroupId = findDefaultCustomerGroupId;
+exports.resolveCustomerGroups = resolveCustomerGroups;
+exports.getDefaultCustomerGroupId = getDefaultCustomerGroupId;
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
+const typeorm_1 = require("typeorm");
 const data_source_1 = require("../data-source");
 const customer_group_entity_1 = require("../entities/customer-group.entity");
 const customer_group_dto_1 = require("../dto/customer-group.dto");
@@ -77,6 +81,61 @@ function customerGroupQuery(query) {
         throw new api_error_1.ApiError(400, "Invalid sorting");
     qb.orderBy("customerGroup." + sortBy, direction).addOrderBy("customerGroup.id", "ASC");
     return { qb, page, limit };
+}
+// Groups new accounts join automatically, keyed by account kind.
+exports.DEFAULT_CUSTOMER_GROUPS = {
+    customer: "Customer",
+    wholesaler: "Wholesaler",
+};
+// Id of the default group for an account kind, or null if an admin removed it.
+function findDefaultCustomerGroupId(kind_1) {
+    return __awaiter(this, arguments, void 0, function* (kind, manager = data_source_1.AppDataSource.manager) {
+        var _a;
+        const row = yield manager
+            .getRepository(customer_group_entity_1.CustomerGroup)
+            .createQueryBuilder("customerGroup")
+            .select(["customerGroup.id"])
+            .where("LOWER(customerGroup.name) = LOWER(:name)", { name: exports.DEFAULT_CUSTOMER_GROUPS[kind] })
+            .getOne();
+        return (_a = row === null || row === void 0 ? void 0 : row.id) !== null && _a !== void 0 ? _a : null;
+    });
+}
+// Loads the customer groups with these ids; rejects any id that does not exist.
+function resolveCustomerGroups(ids_1, label_1) {
+    return __awaiter(this, arguments, void 0, function* (ids, label, manager = data_source_1.AppDataSource.manager) {
+        const unique = [...new Set(ids)];
+        if (!unique.length)
+            return [];
+        const rows = yield manager.getRepository(customer_group_entity_1.CustomerGroup).findBy({ id: (0, typeorm_1.In)(unique) });
+        if (rows.length !== unique.length)
+            throw new api_error_1.ApiError(400, "Invalid " + label);
+        return rows;
+    });
+}
+// Id of the default group for an account kind; creates the group if an admin removed it.
+function getDefaultCustomerGroupId(kind_1) {
+    return __awaiter(this, arguments, void 0, function* (kind, manager = data_source_1.AppDataSource.manager) {
+        const name = exports.DEFAULT_CUSTOMER_GROUPS[kind];
+        const repo = manager.getRepository(customer_group_entity_1.CustomerGroup);
+        const find = () => repo.createQueryBuilder("customerGroup")
+            .where("LOWER(customerGroup.name) = LOWER(:name)", { name })
+            .getOne();
+        const existing = yield find();
+        if (existing)
+            return existing.id;
+        try {
+            return (yield repo.save(repo.create({ name }))).id;
+        }
+        catch (error) {
+            // Another request created it at the same time.
+            if (error.code === "23505") {
+                const created = yield find();
+                if (created)
+                    return created.id;
+            }
+            throw error;
+        }
+    });
 }
 class CustomerGroupService {
     constructor(db = data_source_1.AppDataSource) {

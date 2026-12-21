@@ -11,6 +11,8 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UpdateSystemUserDto = exports.CreateSystemUserDto = void 0;
 const class_validator_1 = require("class-validator");
+const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+const USERNAME_MESSAGE = "Username may contain only letters, numbers, and underscores";
 class CreateSystemUserDto {
 }
 exports.CreateSystemUserDto = CreateSystemUserDto;
@@ -18,6 +20,7 @@ __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.MinLength)(1),
     (0, class_validator_1.MaxLength)(100),
+    (0, class_validator_1.Matches)(USERNAME_PATTERN, { message: USERNAME_MESSAGE }),
     __metadata("design:type", String)
 ], CreateSystemUserDto.prototype, "username", void 0);
 __decorate([
@@ -67,6 +70,7 @@ __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.MinLength)(1),
     (0, class_validator_1.MaxLength)(100),
+    (0, class_validator_1.Matches)(USERNAME_PATTERN, { message: USERNAME_MESSAGE }),
     __metadata("design:type", String)
 ], UpdateSystemUserDto.prototype, "username", void 0);
 __decorate([

@@ -11,7 +11,7 @@ import { ApiError } from "../utils/api-error";
 import { cartRelations } from "./cart.service";
 import { reserveCartInventory, releaseInventory } from "./inventory.service";
 import { generateOrderNumber } from "../utils/reference-number.util";
-import { roundMoney } from "./product-pricing.service";
+import { roundMoney, resolvePricingContext } from "./product-pricing.service";
 import {
   calculateRetailShippingWeight,
   loadWeightClassValues,
@@ -35,7 +35,7 @@ export const createRetailOrder = async (userId: string, input: any) => {
   if (errors.length || !dto.shippingAddress)
     throw new ApiError(400, "Invalid order data", errors);
   return AppDataSource.transaction(async (manager) => {
-    await manager
+    const user = await manager
       .getRepository(User)
       .findOneOrFail({
         where: { id: userId },
@@ -53,7 +53,7 @@ export const createRetailOrder = async (userId: string, input: any) => {
     const inventoryReservations = await reserveCartInventory(
       manager,
       cart,
-      false,
+      await resolvePricingContext(manager, user.customerGroupId, false),
     );
     const defaultOrderStatus = await manager.getRepository(OrderStatusSetting).findOne({
       where: { isDefault: true, isActive: true },

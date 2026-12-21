@@ -90,6 +90,7 @@ const authenticate = (req, res, next) => __awaiter(void 0, void 0, void 0, funct
                 "phone",
                 "avatar",
                 "userRole",
+                "customerGroupId",
             ],
         });
         if (!user) {

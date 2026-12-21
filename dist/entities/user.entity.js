@@ -54,6 +54,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.User = void 0;
 const typeorm_1 = require("typeorm");
 const bcrypt = __importStar(require("bcryptjs"));
+const customer_group_entity_1 = require("./customer-group.entity");
 const user_role_entity_1 = require("./user-role.entity");
 const order_entity_1 = require("./order.entity");
 const wholesale_order_request_entity_1 = require("./wholesale-order-request.entity");
@@ -138,6 +139,15 @@ __decorate([
     (0, typeorm_1.Column)({ type: "varchar", length: 20, default: "user" }),
     __metadata("design:type", String)
 ], User.prototype, "userRole", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", String)
+], User.prototype, "customerGroupId", void 0);
+__decorate([
+    (0, typeorm_1.ManyToOne)(() => customer_group_entity_1.CustomerGroup, { onDelete: "RESTRICT", nullable: true }),
+    (0, typeorm_1.JoinColumn)({ name: "customerGroupId" }),
+    __metadata("design:type", customer_group_entity_1.CustomerGroup)
+], User.prototype, "customerGroup", void 0);
 __decorate([
     (0, typeorm_1.OneToMany)(() => user_role_entity_1.UserRole, (userRole) => userRole.user),
     __metadata("design:type", Array)

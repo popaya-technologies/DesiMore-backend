@@ -1,11 +1,46 @@
+import { EntityManager } from "typeorm";
 import { Product } from "../entities/product.entity";
 import { SelectedOptionDto } from "../dto/selected-option.dto";
 import { ApiError } from "../utils/api-error";
 import { isISO8601 } from "class-validator";
+import { findDefaultCustomerGroupId } from "./customer-group.service";
 
+// The account's role decides the wholesale channel (wholesale price, stock, minimums).
 export const isWholesaler = (user: any) =>
   user?.userRole === "wholesaler" ||
   user?.roles?.some((r) => r.name === "wholesaler");
+
+// Which channel a cart is priced in, and which customer group's discounts apply.
+export interface PricingContext {
+  wholesale: boolean;
+  // Group whose discounts apply to the shopper's own prices.
+  customerGroupId: string | null;
+  // Group whose discounts apply to the cart's wholesale summary.
+  wholesaleGroupId: string | null;
+}
+
+// Uses the account's own group; an account without one falls back to the
+// default "Customer" / "Wholesaler" group for its channel.
+export const resolvePricingContext = async (
+  manager: EntityManager,
+  customerGroupId: string | null | undefined,
+  wholesale: boolean,
+): Promise<PricingContext> => {
+  const ownGroupId =
+    customerGroupId ??
+    (await findDefaultCustomerGroupId(wholesale ? "wholesaler" : "customer", manager));
+  return {
+    wholesale,
+    customerGroupId: ownGroupId,
+    wholesaleGroupId: wholesale
+      ? ownGroupId
+      : await findDefaultCustomerGroupId("wholesaler", manager),
+  };
+};
+
+// Pricing context for an authenticated request's user.
+export const pricingContextFor = (manager: EntityManager, user: any) =>
+  resolvePricingContext(manager, user?.customerGroupId, isWholesaler(user));
 export const roundMoney = (value: number) =>
   Math.round((value + Number.EPSILON) * 100) / 100;
 export const freight = (value: number) =>
@@ -26,11 +61,13 @@ export const effectivePrice = (
   product: Product,
   quantity: number,
   wholesale = false,
+  customerGroupId: string | null = null,
   today = new Date().toISOString().slice(0, 10),
 ) => {
   const rules = (product.discounts || []).filter(
     (d) =>
-      d.customerGroup === (wholesale ? "wholesaler" : "default") &&
+      customerGroupId !== null &&
+      d.customerGroupId === customerGroupId &&
       quantity >= d.quantity &&
       (!d.dateStart || d.dateStart <= today) &&
       (!d.dateEnd || d.dateEnd >= today),
@@ -62,6 +99,7 @@ export const quoteProduct = (
   quantity: number,
   selected: SelectedOptionDto[] = [],
   wholesale = false,
+  customerGroupId: string | null = null,
 ) => {
   const today = new Date().toISOString().slice(0, 10);
   if (!product || !product.isActive)
@@ -153,7 +191,7 @@ export const quoteProduct = (
     });
   }
   const price = roundMoney(
-    effectivePrice(product, quantity, wholesale) + adjustment,
+    effectivePrice(product, quantity, wholesale, customerGroupId) + adjustment,
   );
   if (price < 0)
     throw new ApiError(400, "Option adjustments produce a negative price");

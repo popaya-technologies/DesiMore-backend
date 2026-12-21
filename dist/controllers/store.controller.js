@@ -17,11 +17,38 @@ const store_dto_1 = require("../dto/store.dto");
 const typeorm_1 = require("typeorm");
 const api_error_1 = require("../utils/api-error");
 const system_language_entity_1 = require("../entities/system-language.entity");
+const customer_group_entity_1 = require("../entities/customer-group.entity");
+const customer_group_service_1 = require("../services/customer-group.service");
 const storeRepository = data_source_1.AppDataSource.getRepository(store_entity_1.Store);
+const storeRelations = {
+    systemLanguage: true,
+    customerGroup: true,
+    customerGroups: true,
+};
+// Adds customerGroupIds so the admin form can preselect the store's groups.
+const storeResponse = (store) => {
+    var _a;
+    return (Object.assign(Object.assign({}, store), { customerGroupIds: ((_a = store.customerGroups) !== null && _a !== void 0 ? _a : []).map((group) => group.id) }));
+};
+// Default group (falls back to the store's current one, then "Customer") plus
+// the groups offered; the default group is always one of them.
+const resolveAccountGroups = (customerGroupId, customerGroupIds, current) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b, _c;
+    const defaultId = (_a = customerGroupId !== null && customerGroupId !== void 0 ? customerGroupId : current === null || current === void 0 ? void 0 : current.customerGroupId) !== null && _a !== void 0 ? _a : (yield (0, customer_group_service_1.getDefaultCustomerGroupId)("customer"));
+    const [customerGroup] = yield (0, customer_group_service_1.resolveCustomerGroups)([defaultId], "customerGroupId");
+    const offered = yield (0, customer_group_service_1.resolveCustomerGroups)((_c = customerGroupIds !== null && customerGroupIds !== void 0 ? customerGroupIds : (_b = current === null || current === void 0 ? void 0 : current.customerGroups) === null || _b === void 0 ? void 0 : _b.map((group) => group.id)) !== null && _c !== void 0 ? _c : [], "customerGroupIds");
+    return {
+        customerGroupId: customerGroup.id,
+        customerGroup,
+        customerGroups: offered.some((group) => group.id === customerGroup.id)
+            ? offered
+            : [customerGroup, ...offered],
+    };
+});
 exports.StoreController = {
     // Create Store
     createStore: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
-        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15, _16;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o, _p, _q, _r, _s, _t, _u, _v, _w, _x, _y, _z, _0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14;
         try {
             const storeData = new store_dto_1.CreateStoreDto();
             Object.assign(storeData, req.body);
@@ -47,50 +74,14 @@ exports.StoreController = {
             if (!systemLanguage) {
                 throw new api_error_1.ApiError(400, "Select an enabled language");
             }
+            const accountGroups = yield resolveAccountGroups(storeData.customerGroupId, storeData.customerGroupIds);
             // Keep only one default store
             if (storeData.isDefault === true) {
                 yield storeRepository.update({ isDefault: true }, { isDefault: false });
             }
-            const store = storeRepository.create({
-                metaTitle: (_b = (_a = storeData.metaTitle) === null || _a === void 0 ? void 0 : _a.trim()) !== null && _b !== void 0 ? _b : "",
-                metaTagDescription: (_d = (_c = storeData.metaTagDescription) === null || _c === void 0 ? void 0 : _c.trim()) !== null && _d !== void 0 ? _d : "",
-                metaTagKeywords: (_f = (_e = storeData.metaTagKeywords) === null || _e === void 0 ? void 0 : _e.trim()) !== null && _f !== void 0 ? _f : "",
-                name: storeData.name.trim(),
-                storeOwner: storeData.storeOwner.trim(),
-                address: storeData.address.trim(),
-                geocode: (_h = (_g = storeData.geocode) === null || _g === void 0 ? void 0 : _g.trim()) !== null && _h !== void 0 ? _h : "",
-                email: storeData.email.trim(),
-                telephone: storeData.telephone.trim(),
-                fax: (_k = (_j = storeData.fax) === null || _j === void 0 ? void 0 : _j.trim()) !== null && _k !== void 0 ? _k : "",
-                image: (_m = (_l = storeData.image) === null || _l === void 0 ? void 0 : _l.trim()) !== null && _m !== void 0 ? _m : "",
-                openingTimes: (_p = (_o = storeData.openingTimes) === null || _o === void 0 ? void 0 : _o.trim()) !== null && _p !== void 0 ? _p : "",
-                comment: (_r = (_q = storeData.comment) === null || _q === void 0 ? void 0 : _q.trim()) !== null && _r !== void 0 ? _r : "",
-                country: ((_s = storeData.country) === null || _s === void 0 ? void 0 : _s.trim()) || "United States",
-                regionState: ((_t = storeData.regionState) === null || _t === void 0 ? void 0 : _t.trim()) || "New Jersey",
-                language: systemLanguage.languageName,
-                languageId: systemLanguage.id,
-                systemLanguage,
-                currency: ((_u = storeData.currency) === null || _u === void 0 ? void 0 : _u.trim()) || "US Dollar",
-                displayPricesWithTax: (_v = storeData.displayPricesWithTax) !== null && _v !== void 0 ? _v : false,
-                useStoreTaxAddress: (_x = (_w = storeData.useStoreTaxAddress) === null || _w === void 0 ? void 0 : _w.trim()) !== null && _x !== void 0 ? _x : "",
-                useCustomerTaxAddress: (_z = (_y = storeData.useCustomerTaxAddress) === null || _y === void 0 ? void 0 : _y.trim()) !== null && _z !== void 0 ? _z : "",
-                customerGroup: ((_0 = storeData.customerGroup) === null || _0 === void 0 ? void 0 : _0.trim()) || "Default",
-                customerGroups: (_1 = storeData.customerGroups) !== null && _1 !== void 0 ? _1 : ["Default"],
-                accountTerms: (_3 = (_2 = storeData.accountTerms) === null || _2 === void 0 ? void 0 : _2.trim()) !== null && _3 !== void 0 ? _3 : "",
-                displayWeightOnCartPage: (_4 = storeData.displayWeightOnCartPage) !== null && _4 !== void 0 ? _4 : false,
-                guestCheckout: (_5 = storeData.guestCheckout) !== null && _5 !== void 0 ? _5 : false,
-                checkoutTerms: (_7 = (_6 = storeData.checkoutTerms) === null || _6 === void 0 ? void 0 : _6.trim()) !== null && _7 !== void 0 ? _7 : "",
-                orderStatus: ((_8 = storeData.orderStatus) === null || _8 === void 0 ? void 0 : _8.trim()) || "Canceled",
-                displayStock: (_9 = storeData.displayStock) !== null && _9 !== void 0 ? _9 : false,
-                stockCheckout: (_10 = storeData.stockCheckout) !== null && _10 !== void 0 ? _10 : false,
-                storeLogo: (_12 = (_11 = storeData.storeLogo) === null || _11 === void 0 ? void 0 : _11.trim()) !== null && _12 !== void 0 ? _12 : "",
-                icon: (_14 = (_13 = storeData.icon) === null || _13 === void 0 ? void 0 : _13.trim()) !== null && _14 !== void 0 ? _14 : "",
-                url: storeData.url.trim(),
-                useSsl: (_15 = storeData.useSsl) !== null && _15 !== void 0 ? _15 : false,
-                isDefault: (_16 = storeData.isDefault) !== null && _16 !== void 0 ? _16 : false,
-            });
+            const store = storeRepository.create(Object.assign(Object.assign({ metaTitle: (_b = (_a = storeData.metaTitle) === null || _a === void 0 ? void 0 : _a.trim()) !== null && _b !== void 0 ? _b : "", metaTagDescription: (_d = (_c = storeData.metaTagDescription) === null || _c === void 0 ? void 0 : _c.trim()) !== null && _d !== void 0 ? _d : "", metaTagKeywords: (_f = (_e = storeData.metaTagKeywords) === null || _e === void 0 ? void 0 : _e.trim()) !== null && _f !== void 0 ? _f : "", name: storeData.name.trim(), storeOwner: storeData.storeOwner.trim(), address: storeData.address.trim(), geocode: (_h = (_g = storeData.geocode) === null || _g === void 0 ? void 0 : _g.trim()) !== null && _h !== void 0 ? _h : "", email: storeData.email.trim(), telephone: storeData.telephone.trim(), fax: (_k = (_j = storeData.fax) === null || _j === void 0 ? void 0 : _j.trim()) !== null && _k !== void 0 ? _k : "", image: (_m = (_l = storeData.image) === null || _l === void 0 ? void 0 : _l.trim()) !== null && _m !== void 0 ? _m : "", openingTimes: (_p = (_o = storeData.openingTimes) === null || _o === void 0 ? void 0 : _o.trim()) !== null && _p !== void 0 ? _p : "", comment: (_r = (_q = storeData.comment) === null || _q === void 0 ? void 0 : _q.trim()) !== null && _r !== void 0 ? _r : "", country: ((_s = storeData.country) === null || _s === void 0 ? void 0 : _s.trim()) || "United States", regionState: ((_t = storeData.regionState) === null || _t === void 0 ? void 0 : _t.trim()) || "New Jersey", language: systemLanguage.languageName, languageId: systemLanguage.id, systemLanguage, currency: ((_u = storeData.currency) === null || _u === void 0 ? void 0 : _u.trim()) || "US Dollar", displayPricesWithTax: (_v = storeData.displayPricesWithTax) !== null && _v !== void 0 ? _v : false, useStoreTaxAddress: (_x = (_w = storeData.useStoreTaxAddress) === null || _w === void 0 ? void 0 : _w.trim()) !== null && _x !== void 0 ? _x : "", useCustomerTaxAddress: (_z = (_y = storeData.useCustomerTaxAddress) === null || _y === void 0 ? void 0 : _y.trim()) !== null && _z !== void 0 ? _z : "" }, accountGroups), { accountTerms: (_1 = (_0 = storeData.accountTerms) === null || _0 === void 0 ? void 0 : _0.trim()) !== null && _1 !== void 0 ? _1 : "", displayWeightOnCartPage: (_2 = storeData.displayWeightOnCartPage) !== null && _2 !== void 0 ? _2 : false, guestCheckout: (_3 = storeData.guestCheckout) !== null && _3 !== void 0 ? _3 : false, checkoutTerms: (_5 = (_4 = storeData.checkoutTerms) === null || _4 === void 0 ? void 0 : _4.trim()) !== null && _5 !== void 0 ? _5 : "", orderStatus: ((_6 = storeData.orderStatus) === null || _6 === void 0 ? void 0 : _6.trim()) || "Canceled", displayStock: (_7 = storeData.displayStock) !== null && _7 !== void 0 ? _7 : false, stockCheckout: (_8 = storeData.stockCheckout) !== null && _8 !== void 0 ? _8 : false, storeLogo: (_10 = (_9 = storeData.storeLogo) === null || _9 === void 0 ? void 0 : _9.trim()) !== null && _10 !== void 0 ? _10 : "", icon: (_12 = (_11 = storeData.icon) === null || _11 === void 0 ? void 0 : _11.trim()) !== null && _12 !== void 0 ? _12 : "", url: storeData.url.trim(), useSsl: (_13 = storeData.useSsl) !== null && _13 !== void 0 ? _13 : false, isDefault: (_14 = storeData.isDefault) !== null && _14 !== void 0 ? _14 : false }));
             yield storeRepository.save(store);
-            res.status(201).json(store);
+            res.status(201).json(storeResponse(store));
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);
@@ -119,7 +110,7 @@ exports.StoreController = {
             if (where.length > 0) {
                 const result = yield storeRepository.findAndCount({
                     where,
-                    relations: { systemLanguage: true },
+                    relations: storeRelations,
                     order: {
                         isDefault: "DESC",
                         createdAt: "DESC",
@@ -132,7 +123,7 @@ exports.StoreController = {
             }
             else {
                 const result = yield storeRepository.findAndCount({
-                    relations: { systemLanguage: true },
+                    relations: storeRelations,
                     order: {
                         isDefault: "DESC",
                         createdAt: "DESC",
@@ -145,7 +136,7 @@ exports.StoreController = {
             }
             const totalPages = Math.max(Math.ceil(total / take), 1);
             res.json({
-                data: stores,
+                data: stores.map(storeResponse),
                 meta: {
                     total,
                     page: currentPage,
@@ -165,7 +156,7 @@ exports.StoreController = {
                 where: {
                     id: req.params.id,
                 },
-                relations: { systemLanguage: true },
+                relations: storeRelations,
             });
             if (!store) {
                 res.status(404).json({
@@ -173,7 +164,7 @@ exports.StoreController = {
                 });
                 return;
             }
-            res.json(store);
+            res.json(storeResponse(store));
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);
@@ -187,6 +178,7 @@ exports.StoreController = {
                 where: {
                     id: req.params.id,
                 },
+                relations: { customerGroups: true },
             });
             if (!store) {
                 res.status(404).json({
@@ -219,6 +211,10 @@ exports.StoreController = {
                     throw new api_error_1.ApiError(400, "Select an enabled language");
                 }
             }
+            const accountGroups = storeData.customerGroupId !== undefined ||
+                storeData.customerGroupIds !== undefined
+                ? yield resolveAccountGroups(storeData.customerGroupId, storeData.customerGroupIds, store)
+                : null;
             if (storeData.isDefault === true) {
                 yield storeRepository
                     .createQueryBuilder()
@@ -232,7 +228,7 @@ exports.StoreController = {
                 })
                     .execute();
             }
-            Object.assign(store, Object.assign(Object.assign({}, storeData), { metaTitle: storeData.metaTitle !== undefined
+            Object.assign(store, Object.assign(Object.assign(Object.assign(Object.assign({}, storeData), { metaTitle: storeData.metaTitle !== undefined
                     ? storeData.metaTitle.trim()
                     : store.metaTitle, metaTagDescription: storeData.metaTagDescription !== undefined
                     ? storeData.metaTagDescription.trim()
@@ -268,9 +264,10 @@ exports.StoreController = {
                     ? storeData.useStoreTaxAddress.trim()
                     : store.useStoreTaxAddress, useCustomerTaxAddress: storeData.useCustomerTaxAddress !== undefined
                     ? storeData.useCustomerTaxAddress.trim()
-                    : store.useCustomerTaxAddress, customerGroup: storeData.customerGroup !== undefined
-                    ? storeData.customerGroup.trim()
-                    : store.customerGroup, accountTerms: storeData.accountTerms !== undefined
+                    : store.useCustomerTaxAddress }), (accountGroups !== null && accountGroups !== void 0 ? accountGroups : {
+                customerGroupId: store.customerGroupId,
+                customerGroups: store.customerGroups,
+            })), { accountTerms: storeData.accountTerms !== undefined
                     ? storeData.accountTerms.trim()
                     : store.accountTerms, checkoutTerms: storeData.checkoutTerms !== undefined
                     ? storeData.checkoutTerms.trim()
@@ -284,7 +281,7 @@ exports.StoreController = {
                     ? storeData.url.trim()
                     : store.url }));
             yield storeRepository.save(store);
-            res.json(store);
+            res.json(storeResponse(store));
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);
@@ -292,10 +289,16 @@ exports.StoreController = {
     }),
     getFormOptions: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const languages = yield data_source_1.AppDataSource.getRepository(system_language_entity_1.SystemLanguage).find({
-                order: { sortOrder: "ASC", languageName: "ASC" },
-            });
-            res.json({ languages });
+            const [languages, customerGroups] = yield Promise.all([
+                data_source_1.AppDataSource.getRepository(system_language_entity_1.SystemLanguage).find({
+                    order: { sortOrder: "ASC", languageName: "ASC" },
+                }),
+                data_source_1.AppDataSource.getRepository(customer_group_entity_1.CustomerGroup).find({
+                    select: ["id", "name"],
+                    order: { sortOrder: "ASC", name: "ASC" },
+                }),
+            ]);
+            res.json({ languages, customerGroups });
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);

@@ -9,17 +9,11 @@ var __metadata = (this && this.__metadata) || function (k, v) {
     if (typeof Reflect === "object" && typeof Reflect.metadata === "function") return Reflect.metadata(k, v);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.UpdateProductDto = exports.CreateProductDto = exports.PackageDimensionsDto = exports.DownloadDto = exports.ProductImageDto = exports.DiscountDto = exports.OptionDto = exports.OptionValueDto = exports.AttributeDto = exports.CUSTOMER_GROUPS = exports.OPTION_TYPES = exports.STOCK_STATUSES = exports.WEIGHT_CLASSES = exports.LENGTH_CLASSES = void 0;
+exports.UpdateProductDto = exports.CreateProductDto = exports.PackageDimensionsDto = exports.DownloadDto = exports.ProductImageDto = exports.DiscountDto = exports.OptionDto = exports.OptionValueDto = exports.AttributeDto = exports.OPTION_TYPES = exports.WEIGHT_CLASSES = exports.LENGTH_CLASSES = void 0;
 const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
 exports.LENGTH_CLASSES = ["inch", "centimeter", "millimeter"];
 exports.WEIGHT_CLASSES = ["pound", "kilogram", "gram", "ounce"];
-exports.STOCK_STATUSES = [
-    "out_of_stock",
-    "in_stock",
-    "pre_order",
-    "2_3_days",
-];
 exports.OPTION_TYPES = [
     "checkbox",
     "select",
@@ -31,7 +25,6 @@ exports.OPTION_TYPES = [
     "time",
     "datetime",
 ];
-exports.CUSTOMER_GROUPS = ["default", "wholesaler"];
 const optional = (_, value) => value !== undefined;
 const nullable = (_, value) => value !== undefined && value !== null;
 class AttributeDto {
@@ -177,9 +170,9 @@ __decorate([
     __metadata("design:type", String)
 ], DiscountDto.prototype, "id", void 0);
 __decorate([
-    (0, class_validator_1.IsIn)(exports.CUSTOMER_GROUPS),
+    (0, class_validator_1.IsUUID)(),
     __metadata("design:type", String)
-], DiscountDto.prototype, "customerGroup", void 0);
+], DiscountDto.prototype, "customerGroupId", void 0);
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(1),
@@ -524,7 +517,8 @@ __decorate([
 ], CreateProductDto.prototype, "wholesaleWeightClass", void 0);
 __decorate([
     (0, class_validator_1.ValidateIf)(optional),
-    (0, class_validator_1.IsIn)(exports.STOCK_STATUSES),
+    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     __metadata("design:type", String)
 ], CreateProductDto.prototype, "outOfStockStatus", void 0);
 __decorate([

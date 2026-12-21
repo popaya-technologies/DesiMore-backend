@@ -5,9 +5,12 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
   JoinColumn,
+  JoinTable,
+  ManyToMany,
   ManyToOne,
 } from "typeorm";
 import { SystemLanguage } from "./system-language.entity";
+import { CustomerGroup } from "./customer-group.entity";
 
 @Entity("stores")
 export class Store {
@@ -148,20 +151,22 @@ export class Store {
   })
   useCustomerTaxAddress!: string;
 
-  // Option - Account
-  @Column({
-    type: "varchar",
-    length: 150,
-    default: "Default",
-  })
-  customerGroup!: string;
+  // Option - Account: the group new customers join; it cannot be deleted while in use.
+  @Column({ type: "uuid", nullable: true })
+  customerGroupId!: string | null;
 
-  @Column({
-    type: "text",
-    array: true,
-    default: () => "ARRAY[]::text[]",
+  @ManyToOne(() => CustomerGroup, { onDelete: "RESTRICT", nullable: true })
+  @JoinColumn({ name: "customerGroupId" })
+  customerGroup!: CustomerGroup | null;
+
+  // Groups customers may choose from; always includes the default group.
+  @ManyToMany(() => CustomerGroup)
+  @JoinTable({
+    name: "store_customer_groups",
+    joinColumn: { name: "storeId" },
+    inverseJoinColumn: { name: "customerGroupId" },
   })
-  customerGroups!: string[];
+  customerGroups!: CustomerGroup[];
 
   @Column({
     type: "text",

@@ -13,7 +13,8 @@ const weight_class_routes_1 = __importDefault(require("./routes/weight-class.rou
 const length_class_routes_1 = __importDefault(require("./routes/length-class.routes"));
 const return_status_routes_1 = __importDefault(require("./routes/return-status.routes"));
 const customer_group_routes_1 = __importDefault(require("./routes/customer-group.routes"));
-const customer_approval_routes_1 = __importDefault(require("./routes/customer-approval.routes"));
+// Customer approval is not in use for now; re-enable both lines to restore it.
+// import customerApprovalRoutes from "./routes/customer-approval.routes";
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
 const rbac_routes_1 = __importDefault(require("./routes/rbac.routes"));
@@ -121,7 +122,7 @@ app.use("/api/weight-classes", weight_class_routes_1.default);
 app.use("/api/backup", backup_routes_1.default);
 app.use("/api/error-logs", error_log_routes_1.default);
 app.use("/api/customer-groups", customer_group_routes_1.default);
-app.use("/api/customer-approvals", customer_approval_routes_1.default);
+// app.use("/api/customer-approvals", customerApprovalRoutes);
 app.use("/api/auth", auth_routes_1.default);
 app.use("/api/rbac", rbac_routes_1.default);
 app.use("/api/products", product_routes_1.default);

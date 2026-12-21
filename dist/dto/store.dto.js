@@ -124,16 +124,16 @@ __decorate([
     __metadata("design:type", String)
 ], CreateStoreDto.prototype, "useCustomerTaxAddress", void 0);
 __decorate([
-    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.IsUUID)(),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
-], CreateStoreDto.prototype, "customerGroup", void 0);
+], CreateStoreDto.prototype, "customerGroupId", void 0);
 __decorate([
     (0, class_validator_1.IsArray)(),
-    (0, class_validator_1.IsString)({ each: true }),
+    (0, class_validator_1.IsUUID)("all", { each: true }),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Array)
-], CreateStoreDto.prototype, "customerGroups", void 0);
+], CreateStoreDto.prototype, "customerGroupIds", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.IsOptional)(),
@@ -308,16 +308,16 @@ __decorate([
     __metadata("design:type", String)
 ], UpdateStoreDto.prototype, "useCustomerTaxAddress", void 0);
 __decorate([
-    (0, class_validator_1.IsString)(),
+    (0, class_validator_1.IsUUID)(),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
-], UpdateStoreDto.prototype, "customerGroup", void 0);
+], UpdateStoreDto.prototype, "customerGroupId", void 0);
 __decorate([
     (0, class_validator_1.IsArray)(),
-    (0, class_validator_1.IsString)({ each: true }),
+    (0, class_validator_1.IsUUID)("all", { each: true }),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Array)
-], UpdateStoreDto.prototype, "customerGroups", void 0);
+], UpdateStoreDto.prototype, "customerGroupIds", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.IsOptional)(),

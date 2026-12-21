@@ -7,8 +7,11 @@ import {
   BeforeInsert,
   BeforeUpdate,
   OneToMany,
+  ManyToOne,
+  JoinColumn,
 } from "typeorm";
 import * as bcrypt from "bcryptjs";
+import { CustomerGroup } from "./customer-group.entity";
 import { UserRole } from "./user-role.entity";
 import { Order } from "./order.entity";
 import { WholesaleOrderRequest } from "./wholesale-order-request.entity";
@@ -42,6 +45,14 @@ export class User {
 
   @Column({ type: "varchar", length: 20, default: "user" })
   userRole: string;
+
+  // Customer group the account belongs to ("Customer" or "Wholesaler" by default).
+  @Column({ type: "uuid", nullable: true })
+  customerGroupId: string | null;
+
+  @ManyToOne(() => CustomerGroup, { onDelete: "RESTRICT", nullable: true })
+  @JoinColumn({ name: "customerGroupId" })
+  customerGroup: CustomerGroup | null;
 
   @OneToMany(() => UserRole, (userRole) => userRole.user)
   userRoles: UserRole[];

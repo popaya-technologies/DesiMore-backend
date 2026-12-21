@@ -1,4 +1,7 @@
-import { IsEmail, IsIn, IsOptional, IsPhoneNumber, IsString, MaxLength, MinLength } from "class-validator";
+import { IsEmail, IsIn, IsOptional, IsPhoneNumber, IsString, Matches, MaxLength, MinLength } from "class-validator";
+
+const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
+const USERNAME_MESSAGE = "Username may contain only letters, numbers, and underscores";
 
 export class UpdateProfileDto {
   @IsString()
@@ -16,6 +19,7 @@ export class UpdateProfileDto {
   @IsString()
   @MinLength(3)
   @MaxLength(50)
+  @Matches(USERNAME_PATTERN, { message: USERNAME_MESSAGE })
   @IsOptional()
   username?: string;
 
@@ -46,6 +50,7 @@ export class AdminCreateCustomerDto {
   @IsString()
   @MinLength(3)
   @MaxLength(50)
+  @Matches(USERNAME_PATTERN, { message: USERNAME_MESSAGE })
   username!: string;
 
   @IsString()

@@ -13,7 +13,7 @@ import {
   calculateCart,
   cartSummary,
 } from "../services/cart.service";
-import { isWholesaler } from "../services/product-pricing.service";
+import { pricingContextFor } from "../services/product-pricing.service";
 const cartType = (value: any) => {
   if (value === undefined || value === CartType.REGULAR)
     return CartType.REGULAR;
@@ -71,9 +71,10 @@ const mutate =
           await manager.getRepository(CartItem).delete(item.id);
           cart.items = cart.items.filter((i) => i.id !== item.id);
         } else item.quantity = dto.quantity;
+        const pricing = await pricingContextFor(manager, req.user);
         if (operation === "update" && dto.quantity > 0)
-          repriceCart(cart, isWholesaler(req.user));
-        else calculateCart(cart);
+          repriceCart(cart, pricing);
+        else calculateCart(cart, pricing.wholesaleGroupId);
         await manager.getRepository(Cart).save(cart);
         return cartSummary(cart);
       });
@@ -93,12 +94,13 @@ export const CartController = {
         );
         // Allow the user to inspect/remove unavailable items; checkout always revalidates.
         let validationErrors: string[] = [];
+        const pricing = await pricingContextFor(manager, req.user);
         try {
-          repriceCart(cart, isWholesaler(req.user));
+          repriceCart(cart, pricing);
         } catch (error) {
           if (!(error instanceof ApiError)) throw error;
           validationErrors = [error.message];
-          calculateCart(cart);
+          calculateCart(cart, pricing.wholesaleGroupId);
         }
         await manager.getRepository(Cart).save(cart);
         return { ...cartSummary(cart), validationErrors };

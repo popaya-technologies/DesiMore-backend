@@ -39,8 +39,6 @@ const typeorm_1 = require("typeorm");
 const dotenv = __importStar(require("dotenv"));
 const path = __importStar(require("path"));
 dotenv.config();
-// Resolve from this file so ts-node loads src/**/*.ts and the compiled build
-// loads dist/**/*.js, regardless of NODE_ENV or the working directory.
 const fileExtension = path.extname(__filename);
 const sslEnabled = process.env.DB_SSL === "true";
 exports.AppDataSource = new typeorm_1.DataSource(Object.assign(Object.assign({ type: "postgres" }, (process.env.DATABASE_URL

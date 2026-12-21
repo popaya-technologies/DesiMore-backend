@@ -23,7 +23,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.saveProduct = exports.productResponse = exports.validateProductInput = exports.normalizeProductInput = exports.validateAssetUrl = exports.cleanRichText = exports.deleteProductWithSeo = exports.attachProductSeoKeywords = exports.getProductSeoKeyword = exports.seoKeywordFromTitle = exports.PRODUCT_RELATIONS = void 0;
+exports.saveProduct = exports.productResponse = exports.validateProductInput = exports.normalizeProductInput = exports.validateAssetUrl = exports.cleanRichText = exports.deleteProductWithSeo = exports.attachProductSeoKeywords = exports.getProductSeoKeyword = exports.seoKeywordFromTitle = exports.PRODUCT_RELATIONS = exports.findStockStatus = exports.stockStatusKey = void 0;
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
 const typeorm_1 = require("typeorm");
@@ -48,6 +48,26 @@ const product_dto_1 = require("../dto/product.dto");
 const api_error_1 = require("../utils/api-error");
 const stock_status_entity_1 = require("../entities/stock-status.entity");
 const system_language_service_1 = require("./system-language.service");
+const customer_group_service_1 = require("./customer-group.service");
+// Key form of a stock status name, kept in the legacy products.outOfStockStatus
+// column: "In Stock" -> "in_stock", "2-3 Days" -> "2_3_days".
+const stockStatusKey = (name) => name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 30);
+exports.stockStatusKey = stockStatusKey;
+// Finds a stock status by id, name (any case) or key; null if none matches.
+const findStockStatus = (manager, value) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a, _b, _c;
+    const text = value.trim();
+    if (!text)
+        return null;
+    const statuses = yield manager.getRepository(stock_status_entity_1.StockStatus).find();
+    return ((_c = (_b = (_a = statuses.find((s) => s.id === text)) !== null && _a !== void 0 ? _a : statuses.find((s) => s.name.trim().toLowerCase() === text.toLowerCase())) !== null && _b !== void 0 ? _b : statuses.find((s) => (0, exports.stockStatusKey)(s.name) === (0, exports.stockStatusKey)(text))) !== null && _c !== void 0 ? _c : null);
+});
+exports.findStockStatus = findStockStatus;
 exports.PRODUCT_RELATIONS = [
     "categories",
     "brand",
@@ -87,7 +107,6 @@ const scalars = [
     "package",
     "minimumQuantity",
     "subtractStock",
-    "outOfStockStatus",
     "stockStatusId",
     "requiresShipping",
     "dateAvailable",
@@ -204,7 +223,17 @@ const deleteProductWithSeo = (id) => __awaiter(void 0, void 0, void 0, function*
             store: DEFAULT_SEO_STORE,
             languageId: defaultLanguage.id,
         });
-        yield productRepo.remove(product);
+        // Remove only transient cart references. Order items are deliberately
+        // preserved so historical and pending orders remain intact.
+        yield manager.getRepository("cart_items").delete({ productId: id });
+        // Remove other catalog/user-facing links to the unavailable product.
+        // Product data itself is retained so the product can be restored later.
+        yield manager.getRepository("wishlist_items").delete({ productId: id });
+        yield manager.query(`DELETE FROM "product_related" WHERE "productId" = $1 OR "relatedProductId" = $1`, [id]);
+        yield manager.query(`DELETE FROM "product_categories" WHERE "productId" = $1`, [id]);
+        yield manager.query(`DELETE FROM "product_downloads" WHERE "productId" = $1`, [id]);
+        yield manager.query(`DELETE FROM "message_products" WHERE "productId" = $1`, [id]);
+        yield productRepo.softRemove(product);
     }));
 });
 exports.deleteProductWithSeo = deleteProductWithSeo;
@@ -453,6 +482,17 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
         for (const key of scalars)
             if (dto[key] !== undefined)
                 product[key] = dto[key];
+        if (dto.title !== undefined) {
+            const duplicate = yield repo
+                .createQueryBuilder("product")
+                .where("LOWER(TRIM(product.title)) = LOWER(TRIM(:title))", {
+                title: dto.title,
+            })
+                .andWhere(id ? "product.id <> :id" : "1 = 1", { id })
+                .getOne();
+            if (duplicate)
+                throw new api_error_1.ApiError(409, "A product with this title already exists");
+        }
         if ((!id || dto.quantity !== undefined) && dto.inStock === undefined)
             product.inStock = Number(product.quantity) > 0;
         for (const [key, kind] of [
@@ -467,6 +507,13 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
             product.stockStatus = (yield resolveIds(manager, stock_status_entity_1.StockStatus, [dto.stockStatusId], "stockStatusId"))[0];
             product.stockStatusId = product.stockStatus.id;
         }
+        else if (dto.outOfStockStatus !== undefined) {
+            const status = yield (0, exports.findStockStatus)(manager, dto.outOfStockStatus);
+            if (!status)
+                throw new api_error_1.ApiError(400, `Unknown stock status "${dto.outOfStockStatus}". Add it in Localisation first.`);
+            product.stockStatus = status;
+            product.stockStatusId = status.id;
+        }
         else if (!id && !product.stockStatusId) {
             const statusRepository = manager.getRepository(stock_status_entity_1.StockStatus);
             product.stockStatus =
@@ -479,6 +526,10 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
             }
             product.stockStatusId = product.stockStatus.id;
         }
+        // Keep the legacy key column in step with the stock status just set.
+        if (product.stockStatus)
+            product.outOfStockStatus =
+                (0, exports.stockStatusKey)(product.stockStatus.name) || "out_of_stock";
         if (dto.summary !== undefined)
             product.summary = (0, exports.cleanRichText)(dto.summary);
         if (dto.unitsPerCarton !== undefined)
@@ -536,8 +587,10 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
                 });
             });
         }
-        if (dto.discounts !== undefined)
+        if (dto.discounts !== undefined) {
+            yield (0, customer_group_service_1.resolveCustomerGroups)(dto.discounts.map((row) => row.customerGroupId), "discount customerGroupId", manager);
             yield replaceRows(manager, product_discount_entity_1.ProductDiscount, product.id, dto.discounts, (row) => (Object.assign(Object.assign({}, row), { dateStart: row.dateStart || null, dateEnd: row.dateEnd || null })));
+        }
         if (dto.options !== undefined) {
             const masterOptions = yield resolveIds(manager, option_entity_1.CatalogOption, dto.options.map((row) => row.optionId), "optionId");
             const optionById = new Map(masterOptions.map((option) => [option.id, option]));

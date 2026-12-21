@@ -6,6 +6,7 @@ import {
   JoinColumn,
 } from "typeorm";
 import { Product } from "./product.entity";
+import { CustomerGroup } from "./customer-group.entity";
 @Entity("product_discounts")
 export class ProductDiscount {
   @PrimaryGeneratedColumn("uuid") id: string;
@@ -13,7 +14,11 @@ export class ProductDiscount {
   @ManyToOne(() => Product, { onDelete: "CASCADE" })
   @JoinColumn({ name: "productId" })
   product: Product;
-  @Column({ length: 30 }) customerGroup: string;
+  // Customer group the price applies to; a group with discounts cannot be deleted.
+  @Column("uuid") customerGroupId: string;
+  @ManyToOne(() => CustomerGroup, { onDelete: "RESTRICT" })
+  @JoinColumn({ name: "customerGroupId" })
+  customerGroup: CustomerGroup;
   @Column("integer") quantity: number;
   @Column({ default: 0 }) priority: number;
   @Column({ type: "decimal", precision: 10, scale: 2 }) price: number;

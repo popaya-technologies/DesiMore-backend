@@ -116,6 +116,7 @@ export const authenticate = async (
         "phone",
         "avatar",
         "userRole",
+        "customerGroupId",
       ],
     });
 

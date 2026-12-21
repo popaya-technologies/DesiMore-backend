@@ -1,14 +1,41 @@
 "use strict";
+var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {
+    function adopt(value) { return value instanceof P ? value : new P(function (resolve) { resolve(value); }); }
+    return new (P || (P = Promise))(function (resolve, reject) {
+        function fulfilled(value) { try { step(generator.next(value)); } catch (e) { reject(e); } }
+        function rejected(value) { try { step(generator["throw"](value)); } catch (e) { reject(e); } }
+        function step(result) { result.done ? resolve(result.value) : adopt(result.value).then(fulfilled, rejected); }
+        step((generator = generator.apply(thisArg, _arguments || [])).next());
+    });
+};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.selectionKey = exports.quoteProduct = exports.effectivePrice = exports.freight = exports.roundMoney = exports.isWholesaler = void 0;
+exports.selectionKey = exports.quoteProduct = exports.effectivePrice = exports.freight = exports.roundMoney = exports.pricingContextFor = exports.resolvePricingContext = exports.isWholesaler = void 0;
 const api_error_1 = require("../utils/api-error");
 const class_validator_1 = require("class-validator");
+const customer_group_service_1 = require("./customer-group.service");
+// The account's role decides the wholesale channel (wholesale price, stock, minimums).
 const isWholesaler = (user) => {
     var _a;
     return (user === null || user === void 0 ? void 0 : user.userRole) === "wholesaler" ||
         ((_a = user === null || user === void 0 ? void 0 : user.roles) === null || _a === void 0 ? void 0 : _a.some((r) => r.name === "wholesaler"));
 };
 exports.isWholesaler = isWholesaler;
+// Uses the account's own group; an account without one falls back to the
+// default "Customer" / "Wholesaler" group for its channel.
+const resolvePricingContext = (manager, customerGroupId, wholesale) => __awaiter(void 0, void 0, void 0, function* () {
+    const ownGroupId = customerGroupId !== null && customerGroupId !== void 0 ? customerGroupId : (yield (0, customer_group_service_1.findDefaultCustomerGroupId)(wholesale ? "wholesaler" : "customer", manager));
+    return {
+        wholesale,
+        customerGroupId: ownGroupId,
+        wholesaleGroupId: wholesale
+            ? ownGroupId
+            : yield (0, customer_group_service_1.findDefaultCustomerGroupId)("wholesaler", manager),
+    };
+});
+exports.resolvePricingContext = resolvePricingContext;
+// Pricing context for an authenticated request's user.
+const pricingContextFor = (manager, user) => (0, exports.resolvePricingContext)(manager, user === null || user === void 0 ? void 0 : user.customerGroupId, (0, exports.isWholesaler)(user));
+exports.pricingContextFor = pricingContextFor;
 const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 exports.roundMoney = roundMoney;
 const freight = (value) => value >= 3500
@@ -25,9 +52,10 @@ const freight = (value) => value >= 3500
                         ? 199
                         : 0;
 exports.freight = freight;
-const effectivePrice = (product, quantity, wholesale = false, today = new Date().toISOString().slice(0, 10)) => {
+const effectivePrice = (product, quantity, wholesale = false, customerGroupId = null, today = new Date().toISOString().slice(0, 10)) => {
     var _a;
-    const rules = (product.discounts || []).filter((d) => d.customerGroup === (wholesale ? "wholesaler" : "default") &&
+    const rules = (product.discounts || []).filter((d) => customerGroupId !== null &&
+        d.customerGroupId === customerGroupId &&
         quantity >= d.quantity &&
         (!d.dateStart || d.dateStart <= today) &&
         (!d.dateEnd || d.dateEnd >= today));
@@ -47,7 +75,7 @@ const effectivePrice = (product, quantity, wholesale = false, today = new Date()
     return price;
 };
 exports.effectivePrice = effectivePrice;
-const quoteProduct = (product, quantity, selected = [], wholesale = false) => {
+const quoteProduct = (product, quantity, selected = [], wholesale = false, customerGroupId = null) => {
     var _a, _b;
     const today = new Date().toISOString().slice(0, 10);
     if (!product || !product.isActive)
@@ -118,7 +146,7 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false) => {
         weight += weightDelta;
         snapshot.push(Object.assign(Object.assign({ optionId: option.id, name: option.name }, (choice ? { valueIds: ids, values } : { text })), { priceAdjustment: (0, exports.roundMoney)(priceDelta), pointsAdjustment: pointsDelta, weightAdjustment: (0, exports.roundMoney)(weightDelta) }));
     }
-    const price = (0, exports.roundMoney)((0, exports.effectivePrice)(product, quantity, wholesale) + adjustment);
+    const price = (0, exports.roundMoney)((0, exports.effectivePrice)(product, quantity, wholesale, customerGroupId) + adjustment);
     if (price < 0)
         throw new api_error_1.ApiError(400, "Option adjustments produce a negative price");
     return {

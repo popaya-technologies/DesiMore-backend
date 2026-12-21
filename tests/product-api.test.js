@@ -34,6 +34,8 @@ const { UserRole } = require("../src/entities/user-role.entity");
 const { Permission } = require("../src/entities/permission.entity");
 const { RolePermission } = require("../src/entities/role-permission.entity");
 const { CartItem } = require("../src/entities/cart-item.entity");
+const { CustomerGroup } = require("../src/entities/customer-group.entity");
+const { StockStatus } = require("../src/entities/stock-status.entity");
 const {
   ExpandProductForm1790035200000,
 } = require("../src/migrations/1790035200000-ExpandProductForm");
@@ -49,6 +51,8 @@ let api,
   attribute,
   finishOption,
   deliveryDateOption,
+  customerGroup,
+  wholesalerGroup,
   legacyId;
 const address = {
   firstName: "Test",
@@ -151,6 +155,12 @@ before(async () => {
   await db.query('CREATE UNIQUE INDEX "UQ_product_attributes_product_attribute" ON "product_attributes" ("productId", "attributeId") WHERE "attributeId" IS NOT NULL');
   await db.query('ALTER TABLE "product_options" ADD COLUMN IF NOT EXISTS "optionId" uuid REFERENCES "options"("id") ON DELETE RESTRICT');
   await db.query('CREATE UNIQUE INDEX IF NOT EXISTS "UQ_product_options_product_option" ON "product_options" ("productId", "optionId") WHERE "optionId" IS NOT NULL');
+  // ExpandProductForm recreates discounts with a group name; discounts now reference a group.
+  await db.query('ALTER TABLE "product_discounts" DROP COLUMN "customerGroup"');
+  await db.query('ALTER TABLE "product_discounts" ADD COLUMN "customerGroupId" uuid NOT NULL REFERENCES "customer_groups"("id") ON DELETE RESTRICT');
+  customerGroup = await db.getRepository(CustomerGroup).save({ name: "Customer", sortOrder: 0 });
+  wholesalerGroup = await db.getRepository(CustomerGroup).save({ name: "Wholesaler", sortOrder: 1 });
+  await db.getRepository(StockStatus).save([{ name: "Out Of Stock" }, { name: "In Stock" }, { name: "2-3 Days" }]);
   brand = await db.getRepository(Brand).save({ name: "Test Brand", keyword: "test-brand" });
   category = await db
     .getRepository(Category)
@@ -185,6 +195,7 @@ before(async () => {
       email: "test" + i + "@example.com",
       phone: "+1415555200" + i,
       userRole: role,
+      customerGroupId: role === "wholesaler" ? wholesalerGroup.id : customerGroup.id,
     });
     u.setPassword("test-password");
     await db.getRepository(User).save(u);
@@ -335,7 +346,7 @@ test("all form tabs round-trip; rich text is sanitized and related products are 
     ],
     discounts: [
       {
-        customerGroup: "default",
+        customerGroupId: customerGroup.id,
         quantity: 3,
         priority: 0,
         price: 15,
@@ -463,7 +474,7 @@ test("validation rejects malformed fields, missing required fields, aliases and 
     {
       discounts: [
         {
-          customerGroup: "default",
+          customerGroupId: customerGroup.id,
           quantity: 1,
           priority: 0,
           price: 1,
@@ -472,6 +483,9 @@ test("validation rejects malformed fields, missing required fields, aliases and 
         },
       ],
     },
+    { discounts: [{ customerGroupId: randomUUID(), quantity: 1, priority: 0, price: 1 }] },
+    { discounts: [{ customerGroup: "default", quantity: 1, priority: 0, price: 1 }] },
+    { outOfStockStatus: "no_such_status" },
     {
       imageDetails: [
         { url: "javascript:alert(1)", isMain: true, sortOrder: 0 },
@@ -521,7 +535,7 @@ test("cart enforces required options, combined stock, tier prices and checkout s
       },
     ],
     discounts: [
-      { customerGroup: "default", quantity: 3, priority: 0, price: 15 },
+      { customerGroupId: customerGroup.id, quantity: 3, priority: 0, price: 15 },
     ],
   });
   const selection = [
@@ -1018,9 +1032,9 @@ test("option edits preserve IDs; date and signed adjustments are validated at ch
    { optionId: finishOption.id, name: "Finish", type: "checkbox", required: true, values: [{ optionValueId: finishOption.values.find(value => value.name === "Basic").id, value: "Basic", quantity: 10, pricePrefix: "-", price: 2, pointsPrefix: "-", points: 1, weightPrefix: "+", weight: 0.5 }] },
    { optionId: deliveryDateOption.id, name: "Delivery date", type: "date", required: true, values: [] }
   ],
-  discounts: [{ customerGroup: "default", quantity: 2, priority: 1, price: 16, dateStart: "2020-01-01", dateEnd: "2099-01-01" },
-   { customerGroup: "default", quantity: 2, priority: 0, price: 15 },
-   { customerGroup: "default", quantity: 2, priority: 0, price: 1, dateEnd: "2020-01-01" }]
+  discounts: [{ customerGroupId: customerGroup.id, quantity: 2, priority: 1, price: 16, dateStart: "2020-01-01", dateEnd: "2099-01-01" },
+   { customerGroupId: customerGroup.id, quantity: 2, priority: 0, price: 15 },
+   { customerGroupId: customerGroup.id, quantity: 2, priority: 0, price: 1, dateEnd: "2020-01-01" }]
  });
  const choice = product.options.find(o => o.type === "checkbox"), date = product.options.find(o => o.type === "date");
  const options = product.options.map(o => ({ id: o.id, optionId: o.optionId, name: o.name, type: o.type, required: o.required, sortOrder: o.sortOrder, values: o.values }));

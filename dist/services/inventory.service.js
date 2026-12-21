@@ -14,7 +14,8 @@ const product_entity_1 = require("../entities/product.entity");
 const product_option_entity_1 = require("../entities/product-option.entity");
 const cart_service_1 = require("./cart.service");
 const api_error_1 = require("../utils/api-error");
-const reserveCartInventory = (manager, cart, wholesale) => __awaiter(void 0, void 0, void 0, function* () {
+const reserveCartInventory = (manager, cart, pricing) => __awaiter(void 0, void 0, void 0, function* () {
+    const { wholesale } = pricing;
     const ids = [...new Set(cart.items.map((i) => i.productId))].sort();
     const products = new Map();
     for (const id of ids) {
@@ -36,7 +37,7 @@ const reserveCartInventory = (manager, cart, wholesale) => __awaiter(void 0, voi
     }
     for (const item of cart.items)
         item.product = products.get(item.productId);
-    (0, cart_service_1.repriceCart)(cart, wholesale);
+    (0, cart_service_1.repriceCart)(cart, pricing);
     const reservations = [];
     for (const item of cart.items) {
         const product = item.product;

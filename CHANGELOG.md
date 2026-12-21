@@ -2,6 +2,91 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-21
+
+### Added
+
+- Users now belong to a customer group (`customerGroupId`). Registered
+  customers and admin-created customers join the "Customer" group; wholesalers
+  join the "Wholesaler" group. Missing groups are created on demand. Migration
+  `AddUserCustomerGroup1792454400000` creates both groups and backfills existing
+  users by role. User responses from `/api/auth` include `customerGroupId`.
+
+### Changed
+
+- New shopper accounts are stored with `userRole` `customer` instead of `user`
+  (registration, admin-created customers, and admin edits). Wholesalers stay
+  `wholesaler`. The admin form may still send `user_role: "user"`; it is saved
+  as `customer`. Existing `user` rows are not converted.
+- `GET /api/auth/users?role=user` and `?role=customer` both return accounts
+  with either role.
+- **Breaking:** product discounts reference a customer group by id. Send
+  `discounts[].customerGroupId` (a customer group id) instead of
+  `discounts[].customerGroup` (`"default"` / `"wholesaler"`); an unknown id is
+  rejected with 400. `GET /api/products/form-options` returns `customerGroups`
+  as `{ id, name }` rows from the customer groups table instead of a fixed
+  list. Migration `LinkCustomerGroupsToDiscountsAndStores1792540800000` maps
+  existing discounts: `default` to "Customer", `wholesaler` to "Wholesaler".
+- Discount prices follow the shopper's customer group instead of their role.
+  Accounts without a group use the "Customer" group, or "Wholesaler" for
+  wholesalers. The role still decides whether wholesale prices, stock and
+  minimums apply.
+- **Breaking:** stores reference customer groups by id. Send `customerGroupId`
+  (the group new customers join, default "Customer") and `customerGroupIds`
+  (the groups offered) instead of the `customerGroup` / `customerGroups` names.
+  Store responses return `customerGroupId`, `customerGroup`, `customerGroups`
+  (group rows) and `customerGroupIds`. The default group is always offered.
+  `GET /api/stores/form-options` also returns `customerGroups`. The same
+  migration maps existing store group names (`Default` to "Customer"); names
+  that match no group are dropped.
+- A product's `outOfStockStatus` may be any stock status from the stock status
+  table, given by id, name or key (`"in_stock"` matches "In Stock"), instead of
+  four fixed values; prefer `stockStatusId`. It is kept as the key of the
+  product's stock status. `GET /api/products` filters by stock status through
+  `stockStatusId`, `outOfStockStatus` or `status` (id, name or key). Migration
+  `SyncProductStockStatusKeys1792627200000` recomputes the key for existing
+  products.
+- A customer group used by a product discount or as a store's default group
+  cannot be deleted (409).
+
+### Removed
+
+- The customer approval routes (`/api/customer-approvals`) are unmounted for
+  now. The code is kept; uncomment the two lines in `src/app.ts` to restore it.
+
+## 2026-12-19
+
+### Added
+
+- Added an optional `role` filter to `GET /api/auth/users`.
+- Added product soft delete. Deleted products keep their data and gain a
+  `deletedAt` timestamp (migration `AddProductSoftDelete1792368000000`).
+
+### Changed
+
+- `POST /api/auth/register/wholesaler` is now staff-only. It requires
+  authentication, a staff account, and `user:create` permission; shoppers and
+  unauthenticated callers receive 401 or 403.
+- `GET /api/categories/all` returns every matching category when `limit` is
+  omitted. Pagination applies only when `limit` is provided.
+- `GET /api/auth/users` now lists all customer accounts regardless of role
+  instead of only accounts with the `user` role.
+- Usernames may contain only letters, numbers, and underscores. This applies to
+  registration, wholesaler registration, profile updates, admin-created
+  customers, and system users. Usernames and emails are stored trimmed and
+  lowercased at registration.
+- Login treats an identifier containing `@` as an email and anything else as a
+  username, so one account's username cannot match another account's email.
+- Deleting a product now soft-deletes it. Its cart, wishlist, related-product,
+  category, download, and message links are removed; order items are kept so
+  existing orders stay intact.
+
+### Fixed
+
+- Migration `AddSeoUrlUniqueness1792281600000` skips SEO URL unique constraints
+  that already exist, so it can run on databases where they were added
+  manually.
+
 ## 2026-12-16
 
 ### Added
