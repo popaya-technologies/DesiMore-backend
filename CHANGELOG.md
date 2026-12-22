@@ -13,6 +13,16 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 - `GET /api/categories` now returns all active categories, including empty
   categories, with a `productCount` field for each category.
 
+- `GET /api/products` and `GET /api/products/categories/id/:id` accept
+  `sort`: `featured` (default), `best_selling`, `title_asc`, `title_desc`,
+  `price_asc`, `price_desc`, `date_desc`, `date_asc`. Sorting runs before
+  pagination, so it applies across all pages. `best_selling` counts units sold,
+  excluding cancelled and refunded orders. An unknown `sort` is rejected with
+  400. Migration `AddOrderItemsProductIdIndex1792800000000` indexes
+  `order_items.productId` for the best-selling sort.
+- Product responses include `stockStatus: { id, name }` (the label from the stock
+  status table) on all product GET routes, including the list, search, related
+  and category routes.
 - `GET /api/products` returns `meta.maximumPrice`, the highest product price
   across all products (only active ones with `active=true`), so the frontend
   can size its price filter. It ignores `minPrice` / `maxPrice` and is `null`
@@ -20,9 +30,22 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 
 ### Changed
 
+- `GET /api/products/categories/id/:id` now defaults to the `featured` order
+  (admin sort order, then newest) instead of newest first.
+- A product's `inStock` is now derived from its `quantity` (`quantity > 0`)
+  on every create and update. An `inStock` value sent by a client is ignored,
+  so saving quantity 0 now marks the product out of stock. Use `isActive` to
+  switch a product off. Existing products keep their stored flag until they are
+  saved again.
 - `GET /api/products` validates `minPrice` and `maxPrice`: a non-numeric or
   negative value, or `minPrice` greater than `maxPrice`, is rejected with 400
   instead of being ignored. Price filters compare the price as a decimal.
+- **Breaking:** the legacy `outOfStockStatus` product field is removed. Send
+  `stockStatusId` instead; sending `outOfStockStatus` is rejected with 400.
+  `GET /api/products` filters by stock status only through `stockStatusId` (id
+  or name); the `outOfStockStatus` and `status` query params are removed.
+  Migration `DropProductOutOfStockStatus1792713600000` drops the
+  `products.outOfStockStatus` column.
 
 ## 2026-12-21
 

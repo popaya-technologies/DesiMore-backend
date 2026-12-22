@@ -218,6 +218,7 @@ export class CreateProductDto {
   @Min(0)
   @Max(2147483647)
   wholesaleQuantity?: number;
+  // Accepted for old clients but ignored: inStock is derived from quantity.
   @ValidateIf(optional) @IsBoolean() inStock?: boolean;
   @ValidateIf(optional) @IsBoolean() isActive?: boolean;
   @ValidateIf(optional) @IsBoolean() subtractStock?: boolean;
@@ -236,8 +237,6 @@ export class CreateProductDto {
   @ValidateIf(optional) @IsString() @MaxLength(100) wholesaleLengthClass?: string;
   @ValidateIf(optional) @IsString() @MaxLength(100) weightClass?: string;
   @ValidateIf(optional) @IsString() @MaxLength(100) wholesaleWeightClass?: string;
-  // Legacy: a stock status name or key (e.g. "in_stock"); prefer stockStatusId.
-  @ValidateIf(optional) @IsString() @MaxLength(255) outOfStockStatus?: string;
   @ValidateIf(optional) @IsUUID() stockStatusId?: string;
   @ValidateIf(nullable) @IsUUID() brandId?: string | null;
   @ValidateIf(nullable) @IsUUID() taxClassId?: string | null;

@@ -36,9 +36,6 @@ export class Product {
   @Column({ type: "boolean", default: true })
   subtractStock: boolean;
 
-  @Column({ type: "varchar", default: "out_of_stock", length: 30 })
-  outOfStockStatus: string;
-
   @Column({ type: "uuid" })
   stockStatusId: string;
 

@@ -182,7 +182,7 @@ export const MessageController = {
           messages: { id: message.id },
           isActive: true,
         },
-        relations: ["categories", "brand"],
+        relations: ["categories", "brand", "stockStatus"],
         take,
         skip,
         order: { createdAt: "DESC" },

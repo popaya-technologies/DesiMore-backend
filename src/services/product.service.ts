@@ -24,17 +24,7 @@ import { StockStatus } from "../entities/stock-status.entity";
 import { getDefaultSystemLanguage } from "./system-language.service";
 import { resolveCustomerGroups } from "./customer-group.service";
 
-// Key form of a stock status name, kept in the legacy products.outOfStockStatus
-// column: "In Stock" -> "in_stock", "2-3 Days" -> "2_3_days".
-export const stockStatusKey = (name: string) =>
-  name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 30);
-
-// Finds a stock status by id, name (any case) or key; null if none matches.
+// Finds a stock status by id or name (any case); null if none matches.
 export const findStockStatus = async (
   manager: EntityManager,
   value: string,
@@ -45,7 +35,6 @@ export const findStockStatus = async (
   return (
     statuses.find((s) => s.id === text) ??
     statuses.find((s) => s.name.trim().toLowerCase() === text.toLowerCase()) ??
-    statuses.find((s) => stockStatusKey(s.name) === stockStatusKey(text)) ??
     null
   );
 };
@@ -84,7 +73,6 @@ const scalars = [
   "length",
   "width",
   "height",
-  "inStock",
   "isActive",
   "package",
   "minimumQuantity",
@@ -400,6 +388,7 @@ export const productResponse = (product: Product, admin = false): any => {
     brand,
     relatedProducts = [],
     downloads = [],
+    stockStatus,
     ...data
   } = product;
   const orderedImages = [...(product.imageDetails || [])].sort(
@@ -413,6 +402,9 @@ export const productResponse = (product: Product, admin = false): any => {
     discountPrice: data.discountPrice ?? data.price,
     tag: data.tag ?? null,
     categoryIds: categories.map((c) => c.id),
+    stockStatus: stockStatus
+      ? { id: stockStatus.id, name: stockStatus.name }
+      : null,
     brandId: brand?.id ?? null,
     manufacturerId: brand?.id ?? null,
     boxQuantity: product.unitsPerCarton,
@@ -551,7 +543,8 @@ export const saveProduct = async (
       if (duplicate)
         throw new ApiError(409, "A product with this title already exists");
     }
-    if ((!id || dto.quantity !== undefined) && dto.inStock === undefined)
+    // inStock is derived from the retail quantity; any client value is ignored.
+    if (!id || dto.quantity !== undefined)
       product.inStock = Number(product.quantity) > 0;
     for (const [key, kind] of [
       ["weightClass", "weight"],
@@ -566,15 +559,6 @@ export const saveProduct = async (
         await resolveIds(manager, StockStatus, [dto.stockStatusId], "stockStatusId")
       )[0];
       product.stockStatusId = product.stockStatus.id;
-    } else if (dto.outOfStockStatus !== undefined) {
-      const status = await findStockStatus(manager, dto.outOfStockStatus);
-      if (!status)
-        throw new ApiError(
-          400,
-          `Unknown stock status "${dto.outOfStockStatus}". Add it in Localisation first.`,
-        );
-      product.stockStatus = status;
-      product.stockStatusId = status.id;
     } else if (!id && !product.stockStatusId) {
       const statusRepository = manager.getRepository(StockStatus);
       product.stockStatus =
@@ -588,10 +572,6 @@ export const saveProduct = async (
       }
       product.stockStatusId = product.stockStatus.id;
     }
-    // Keep the legacy key column in step with the stock status just set.
-    if (product.stockStatus)
-      product.outOfStockStatus =
-        stockStatusKey(product.stockStatus.name) || "out_of_stock";
     if (dto.summary !== undefined) product.summary = cleanRichText(dto.summary);
     if (dto.unitsPerCarton !== undefined)
       product.wholesaleOrderQuantity =

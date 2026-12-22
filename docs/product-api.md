@@ -11,7 +11,7 @@ The API supports all eight tabs in the supplied product form. Source files remai
 - Product attributes reference the global attribute master. The product row stores the selected `attributeId`, rich-text value, ordering, and a compatibility name snapshot.
 - Discount groups are `default` and `wholesaler`. A user's wholesale group is derived from authenticated roles, not a client-supplied group.
 - Option points and weight adjustments are stored and snapshotted. This change does not add a rewards-points account or carrier-rate integration.
-- Out-of-stock status is a display label; it does not enable backorders. Retail `inStock` remains a manual availability flag. `subtractStock=false` disables retail quantity limits/deduction; wholesale inventory is always tracked.
+- The stock status is a display label from the stock status table (`stockStatusId`, returned as `stockStatus: { id, name }`); it does not enable backorders. Retail `inStock` is derived from `quantity` (`quantity > 0`); any `inStock` sent by a client is ignored. Use `isActive` to switch a product off. Filter `GET /api/products` with `stockStatusId` (id or name). `subtractStock=false` disables retail quantity limits/deduction; wholesale inventory is always tracked.
 - Availability/discount dates are date-only `YYYY-MM-DD`, evaluated using the UTC calendar date. An omitted availability date means immediately available.
 
 ## Endpoints
@@ -24,7 +24,8 @@ Authentication uses the existing `accessToken` cookie.
 | PATCH | /api/products/:id | Partial update; product:update |
 | GET | /api/products/:id/edit | Complete editable data; product:create or product:update |
 | GET | /api/products/form-options | Supported dropdown values and lookup endpoints; product:create or product:update |
-| GET | /api/products | Existing public paginated listing |
+| GET | /api/products | Public paginated listing; `page`, `limit`, `sort`, `minPrice`, `maxPrice`, `category`, `search`, `active`, `stockStatusId`; `meta.maximumPrice` |
+| GET | /api/products/categories/id/:id | Active products in a category; `page`, `limit`, `sort`, `minPrice`, `maxPrice`; `meta.maximumPrice` |
 | GET | /api/products/:id | Product details, nested attributes/options/discounts/images; download URLs omitted |
 | GET | /api/products/search?q=... | Existing public search |
 | GET | /api/products/:id/related | Selected related products when present; otherwise category/brand fallback |
@@ -40,12 +41,26 @@ Authentication uses the existing `accessToken` cookie.
 
 Ordinary customer product-read permission does not grant access to product editor data or download management. Existing `su` bypass now works because authentication selects `userRole`.
 
+### Sorting
+
+`GET /api/products` and `GET /api/products/categories/id/:id` accept `sort`:
+
+| `sort` | Order |
+|---|---|
+| `featured` (default) | Admin `sortOrder`, then newest first |
+| `best_selling` | Units sold, most first (cancelled and refunded orders excluded; never-ordered products last), then newest first |
+| `title_asc` / `title_desc` | Title A-Z / Z-A, case-insensitive |
+| `price_asc` / `price_desc` | Price low to high / high to low |
+| `date_desc` / `date_asc` | Created newest first / oldest first |
+
+Ties are broken by product id so pages are stable. Any other value is rejected with 400.
+
 ## Form field mapping
 
 | Tab | Fields |
 |---|---|
 | General | `title`, `summary`, `metaTitle`, `metaDescription`, `metaKeyword`, `tag` |
-| Data | `model`, `sku`, `mpn`, `price`, `quantity`, `minimumQuantity`, `subtractStock`, `outOfStockStatus`, `requiresShipping`, `dateAvailable`, `length`, `width`, `height`, `lengthClass`, `weight`, `weightClass`, `sortOrder`, `isActive` |
+| Data | `model`, `sku`, `mpn`, `price`, `quantity`, `minimumQuantity`, `subtractStock`, `stockStatusId`, `requiresShipping`, `dateAvailable`, `length`, `width`, `height`, `lengthClass`, `weight`, `weightClass`, `sortOrder`, `isActive` |
 | Wholesaler | `wholesalePrice`, `wholesaleQuantity`, `boxQuantity`, `wholesaleMinimumQuantity`, `wholesaleRequiresShipping`, `wholesaleDateAvailable`, `wholesaleLength`, `wholesaleWidth`, `wholesaleHeight`, `wholesaleLengthClass`, `wholesaleWeight`, `wholesaleWeightClass` |
 | Links | `brandId` or `manufacturerId`, `categoryIds`, `downloadIds`, `relatedProductIds` |
 | Attribute | `attributes: [{id?,attributeId,name,text,sortOrder?}]` (`name` is accepted for compatibility; the server stores the master attribute name) |
@@ -65,7 +80,7 @@ Dropdown values:
 
 - Length: `inch`, `centimeter`, `millimeter`.
 - Weight: `pound`, `kilogram`, `gram`, `ounce`.
-- Out of stock: `out_of_stock`, `in_stock`, `pre_order`, `2_3_days` (display “2–3 Days”).
+- Stock statuses: managed in the stock status table (`GET /api/stock-statuses`); `GET /api/products/form-options` returns them as `stockStatuses`.
 - Option types: `checkbox`, `select`, `radio`, `text`, `textarea`, `date`, `time`, `datetime`.
 - Prefixes: `+` or `-`; adjustment amounts themselves must be nonnegative.
 

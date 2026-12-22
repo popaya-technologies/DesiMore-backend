@@ -13,7 +13,7 @@
   "quantity": 100,
   "minimumQuantity": 1,
   "subtractStock": true,
-  "outOfStockStatus": "2_3_days",
+  "stockStatusId": "REPLACE_WITH_STOCK_STATUS_UUID",
   "requiresShipping": true,
   "dateAvailable": "2026-09-22",
   "length": 12,

@@ -1,7 +1,15 @@
 import { Request, Response } from "express";
 import { AppDataSource } from "../data-source";
 import { Product } from "../entities/product.entity";
-import { And, Brackets, In, LessThanOrEqual, MoreThanOrEqual, Raw } from "typeorm";
+import {
+  And,
+  Brackets,
+  In,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Raw,
+  SelectQueryBuilder,
+} from "typeorm";
 import { isUUID } from "class-validator";
 import { Category } from "../entities/category.entity";
 import * as XLSX from "xlsx";
@@ -38,6 +46,92 @@ const splitIds = (val: any): string[] => {
 };
 
 export const formatProductResponse = productResponse;
+
+// Storefront sort keys. "featured" (the default) is the admin sort order.
+export const PRODUCT_SORTS = [
+  "featured",
+  "best_selling",
+  "title_asc",
+  "title_desc",
+  "price_asc",
+  "price_desc",
+  "date_desc",
+  "date_asc",
+] as const;
+type ProductSort = (typeof PRODUCT_SORTS)[number];
+
+// Orders that do not count towards "best_selling".
+const UNSOLD_ORDER_STATUSES = ["cancelled", "refunded"];
+
+const parseProductSort = (value: unknown): ProductSort | null => {
+  if (value === undefined || value === "") return "featured";
+  return PRODUCT_SORTS.includes(value as ProductSort)
+    ? (value as ProductSort)
+    : null;
+};
+
+// Orders an id query (alias "product") by the given sort, with id as the
+// final tie-breaker so pages stay stable.
+const applyProductSort = (
+  query: SelectQueryBuilder<Product>,
+  sort: ProductSort,
+) => {
+  switch (sort) {
+    case "best_selling":
+      query
+        .leftJoin(
+          (sales) =>
+            sales
+              .select('item."productId"', "productId")
+              .addSelect("SUM(item.quantity)", "sold")
+              .from("order_items", "item")
+              .innerJoin("orders", "ord", 'ord.id = item."orderId"')
+              .where("ord.status NOT IN (:...unsoldStatuses)")
+              .groupBy('item."productId"'),
+          "sales",
+          'sales."productId" = product.id',
+        )
+        .setParameter("unsoldStatuses", UNSOLD_ORDER_STATUSES)
+        .addSelect("COALESCE(sales.sold, 0)", "sort_key")
+        .orderBy("sort_key", "DESC")
+        .addOrderBy("product.createdAt", "DESC");
+      break;
+    case "title_asc":
+    case "title_desc":
+      query
+        .addSelect("LOWER(product.title)", "sort_key")
+        .orderBy("sort_key", sort === "title_asc" ? "ASC" : "DESC");
+      break;
+    case "price_asc":
+    case "price_desc":
+      query
+        .addSelect("CAST(product.price AS DECIMAL(10, 2))", "sort_key")
+        .orderBy("sort_key", sort === "price_asc" ? "ASC" : "DESC");
+      break;
+    case "date_desc":
+    case "date_asc":
+      query.orderBy("product.createdAt", sort === "date_asc" ? "ASC" : "DESC");
+      break;
+    default:
+      query
+        .orderBy("product.sortOrder", "ASC")
+        .addOrderBy("product.createdAt", "DESC");
+  }
+  return query.addOrderBy("product.id", "ASC");
+};
+
+// Loads full products for ids, keeping the order of the ids.
+const loadProductsInOrder = async (ids: string[], relations: string[]) => {
+  if (!ids.length) return [];
+  const rows = await productRepository.find({
+    where: { id: In(ids) },
+    relations,
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return ids.map((id) => byId.get(id)).filter((row): row is Product => !!row);
+};
+
+const invalidSortMessage = `Invalid sort. Use one of: ${PRODUCT_SORTS.join(", ")}`;
 
 export const ProductController = {
   // Create Product (Admin only) or Users with access
@@ -132,11 +226,14 @@ export const ProductController = {
         maxPrice,
         sort,
         stockStatusId,
-        outOfStockStatus,
-        status,
       } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
+      const sortBy = parseProductSort(sort);
+      if (!sortBy) {
+        res.status(400).json({ message: invalidSortMessage });
+        return;
+      }
 
       // 1. First get the product IDs that match our filters
       const baseQuery = productRepository
@@ -178,11 +275,11 @@ export const ProductController = {
         });
       }
 
-      // Stock status filter: an id, a name or a legacy key such as "in_stock".
-      const requestedStockStatus = [stockStatusId, outOfStockStatus, status]
-        .find((value) => typeof value === "string" && value.trim()) as
-        | string
-        | undefined;
+      // Stock status filter: a stock status id or name.
+      const requestedStockStatus =
+        typeof stockStatusId === "string" && stockStatusId.trim()
+          ? stockStatusId
+          : undefined;
       if (requestedStockStatus) {
         const match = await findStockStatus(
           AppDataSource.manager,
@@ -221,20 +318,13 @@ export const ProductController = {
       const maximumPrice =
         highest?.maxPrice == null ? null : Number(highest.maxPrice);
 
-      if (sort === "price_asc" || sort === "price_desc")
-        baseQuery.orderBy(
-          "product.price",
-          sort === "price_asc" ? "ASC" : "DESC",
-        );
-      else
-        baseQuery
-          .orderBy("product.sortOrder", "ASC")
-          .addOrderBy("product.createdAt", "DESC");
-      baseQuery.addOrderBy("product.id", "ASC");
       const total = await baseQuery.getCount();
 
       const productIds = (
-        await baseQuery.clone().offset(skip).limit(take).getRawMany()
+        await applyProductSort(baseQuery.clone(), sortBy)
+          .offset(skip)
+          .limit(take)
+          .getRawMany()
       ).map((p) => p.id);
 
       // 2. If no products found, return empty array
@@ -252,25 +342,12 @@ export const ProductController = {
         return;
       }
 
-      // 3. Get complete product data with category IDs
-      const qb = productRepository
-        .createQueryBuilder("product")
-        .leftJoinAndSelect("product.categories", "category")
-        .leftJoinAndSelect("product.brand", "brand")
-        .where("product.id IN (:...productIds)", { productIds });
-
-      if (sort === "price_asc") {
-        qb.orderBy("product.price", "ASC");
-      } else if (sort === "price_desc") {
-        qb.orderBy("product.price", "DESC");
-      } else {
-        qb.orderBy("product.sortOrder", "ASC").addOrderBy(
-          "product.createdAt",
-          "DESC",
-        );
-      }
-
-      const products = await qb.getMany();
+      // 3. Get complete product data, in the sorted order of the ids
+      const products = await loadProductsInOrder(productIds, [
+        "categories",
+        "brand",
+        "stockStatus",
+      ]);
 
       // 4. Transform response to include only categoryIds
       const response = await attachProductSeoKeywords(
@@ -340,7 +417,7 @@ export const ProductController = {
             id: In(product.relatedProducts.map((p) => p.id)),
             isActive: true,
           },
-          relations: ["categories", "brand"],
+          relations: ["categories", "brand", "stockStatus"],
           take: Math.min(Math.max(take || 10, 1), 100),
         });
         res.json(
@@ -363,6 +440,7 @@ export const ProductController = {
         .createQueryBuilder("product")
         .leftJoinAndSelect("product.categories", "category")
         .leftJoinAndSelect("product.brand", "brand")
+        .leftJoinAndSelect("product.stockStatus", "stockStatus")
         .where("product.id != :id", { id })
         .andWhere("product.isActive = :active", { active: true })
         .andWhere(
@@ -413,6 +491,7 @@ export const ProductController = {
         .createQueryBuilder("product")
         .leftJoinAndSelect("product.categories", "category")
         .leftJoinAndSelect("product.brand", "brand")
+        .leftJoinAndSelect("product.stockStatus", "stockStatus")
         .where(
           new Brackets((qb) => {
             qb.where("product.title ILIKE :q", { q: `%${q}%` }).orWhere(
@@ -629,7 +708,12 @@ export const ProductController = {
   getProductsByCategoryId: async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const { limit = "10", page = "1", minPrice, maxPrice } = req.query;
+      const { limit = "10", page = "1", minPrice, maxPrice, sort } = req.query;
+      const sortBy = parseProductSort(sort);
+      if (!sortBy) {
+        res.status(400).json({ message: invalidSortMessage });
+        return;
+      }
 
       const parsedLimit = parseInt(limit as string, 10);
       const take = Math.max(parsedLimit || 10, 1);
@@ -676,22 +760,23 @@ export const ProductController = {
         return;
       }
 
-      const priceFilter =
-        parsedMinPrice !== undefined || parsedMaxPrice !== undefined
-          ? Raw((alias) => {
-              const conditions: string[] = [];
-              if (parsedMinPrice !== undefined)
-                conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice`);
-              if (parsedMaxPrice !== undefined)
-                conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`);
-              return conditions.join(" AND ");
-            }, {
-              ...(parsedMinPrice !== undefined && { minPrice: parsedMinPrice }),
-              ...(parsedMaxPrice !== undefined && { maxPrice: parsedMaxPrice }),
-            })
-          : undefined;
+      const idQuery = productRepository
+        .createQueryBuilder("product")
+        .select("product.id", "id")
+        .innerJoin("product.categories", "category", "category.id = :categoryId", {
+          categoryId: category.id,
+        })
+        .where("product.isActive = :isActive", { isActive: true });
+      if (parsedMinPrice !== undefined)
+        idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) >= :minPrice", {
+          minPrice: parsedMinPrice,
+        });
+      if (parsedMaxPrice !== undefined)
+        idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice", {
+          maxPrice: parsedMaxPrice,
+        });
 
-      const [{ maxPrice: categoryMaxPrice }, [products, total]] = await Promise.all([
+      const [{ maxPrice: categoryMaxPrice }, total, idRows] = await Promise.all([
         productRepository
           .createQueryBuilder("product")
           .innerJoin("product.categories", "category", "category.id = :categoryId", {
@@ -700,18 +785,16 @@ export const ProductController = {
           .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice")
           .where("product.isActive = :isActive", { isActive: true })
           .getRawOne<{ maxPrice: string | null }>(),
-        productRepository.findAndCount({
-        where: {
-          categories: { id: category.id },
-          ...(priceFilter !== undefined && { price: priceFilter }),
-          isActive: true,
-        },
-        relations: PRODUCT_RELATIONS,
-        take,
-        skip,
-        order: { createdAt: "DESC" },
-        }),
+        idQuery.getCount(),
+        applyProductSort(idQuery.clone(), sortBy)
+          .offset(skip)
+          .limit(take)
+          .getRawMany<{ id: string }>(),
       ]);
+      const products = await loadProductsInOrder(
+        idRows.map((row) => row.id),
+        PRODUCT_RELATIONS,
+      );
 
       const formattedProducts = await attachProductSeoKeywords(
         products.map((product) => formatProductResponse(product)),
