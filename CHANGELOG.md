@@ -2,6 +2,28 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-22
+
+### Added
+
+- `GET /api/products/categories/id/:id` supports `minPrice`, `maxPrice`,
+  `page`, and `limit` query parameters and returns `maximumPrice` in `meta`,
+  calculated from all active products in the category.
+
+- `GET /api/categories` now returns all active categories, including empty
+  categories, with a `productCount` field for each category.
+
+- `GET /api/products` returns `meta.maximumPrice`, the highest product price
+  across all products (only active ones with `active=true`), so the frontend
+  can size its price filter. It ignores `minPrice` / `maxPrice` and is `null`
+  when there are no products.
+
+### Changed
+
+- `GET /api/products` validates `minPrice` and `maxPrice`: a non-numeric or
+  negative value, or `minPrice` greater than `maxPrice`, is rejected with 400
+  instead of being ignored. Price filters compare the price as a decimal.
+
 ## 2026-12-21
 
 ### Added

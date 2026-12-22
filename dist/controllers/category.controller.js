@@ -211,16 +211,15 @@ exports.CategoryController = {
     //Get all Categories (public)
     getCategories: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { active, search: q, page = "1", limit = "10" } = req.query;
+            const { search: q, page = "1", limit = "10" } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
             const qb = categoryRepository
                 .createQueryBuilder("category")
-                .innerJoin("category.products", "product")
+                .leftJoin("category.products", "product")
                 .leftJoinAndSelect("category.parentCategory", "parentCategory");
-            if (active === "true") {
-                qb.where("category.isActive = :isActive", { isActive: true });
-            }
+            // The storefront exposes only active categories, including empty ones.
+            qb.where("category.isActive = :isActive", { isActive: true });
             const searchTerm = typeof q === "string" ? q.trim() : "";
             // if (searchTerm) {
             //   qb.andWhere(
@@ -237,8 +236,24 @@ exports.CategoryController = {
                 .skip(skip)
                 .take(take)
                 .getManyAndCount();
+            const productCounts = categories.length
+                ? yield categoryRepository
+                    .createQueryBuilder("category")
+                    .leftJoin("category.products", "product")
+                    .select("category.id", "categoryId")
+                    .addSelect("COUNT(DISTINCT product.id)", "productCount")
+                    .where("category.id IN (:...categoryIds)", {
+                    categoryIds: categories.map((category) => category.id),
+                })
+                    .groupBy("category.id")
+                    .getRawMany()
+                : [];
+            const productCountByCategory = new Map(productCounts.map((row) => [row.categoryId, Number(row.productCount)]));
             res.status(200).json({
-                data: categories,
+                data: categories.map((category) => {
+                    var _a;
+                    return (Object.assign(Object.assign({}, category), { productCount: (_a = productCountByCategory.get(category.id)) !== null && _a !== void 0 ? _a : 0 }));
+                }),
                 meta: {
                     total,
                     page: Math.max(parseInt(page, 10) || 1, 1),

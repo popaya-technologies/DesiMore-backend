@@ -199,18 +199,17 @@ export const CategoryController = {
   //Get all Categories (public)
   getCategories: async (req: Request, res: Response) => {
     try {
-      const { active, search: q, page = "1", limit = "10" } = req.query;
+      const { search: q, page = "1", limit = "10" } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
 
       const qb = categoryRepository
         .createQueryBuilder("category")
-        .innerJoin("category.products", "product")
+        .leftJoin("category.products", "product")
         .leftJoinAndSelect("category.parentCategory", "parentCategory");
 
-      if (active === "true") {
-        qb.where("category.isActive = :isActive", { isActive: true });
-      }
+      // The storefront exposes only active categories, including empty ones.
+      qb.where("category.isActive = :isActive", { isActive: true });
       const searchTerm = typeof q === "string" ? q.trim() : "";
       // if (searchTerm) {
       //   qb.andWhere(
@@ -232,8 +231,27 @@ export const CategoryController = {
         .take(take)
         .getManyAndCount();
 
+      const productCounts = categories.length
+        ? await categoryRepository
+            .createQueryBuilder("category")
+            .leftJoin("category.products", "product")
+            .select("category.id", "categoryId")
+            .addSelect("COUNT(DISTINCT product.id)", "productCount")
+            .where("category.id IN (:...categoryIds)", {
+              categoryIds: categories.map((category) => category.id),
+            })
+            .groupBy("category.id")
+            .getRawMany<{ categoryId: string; productCount: string }>()
+        : [];
+      const productCountByCategory = new Map(
+        productCounts.map((row) => [row.categoryId, Number(row.productCount)]),
+      );
+
       res.status(200).json({
-        data: categories,
+          data: categories.map((category) => ({
+            ...category,
+            productCount: productCountByCategory.get(category.id) ?? 0,
+          })),
         meta: {
           total,
           page: Math.max(parseInt(page as string, 10) || 1, 1),

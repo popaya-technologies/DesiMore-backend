@@ -529,17 +529,30 @@ exports.ProductController = {
     getProductsByCategoryId: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { id } = req.params;
-            const { limit = "10", page = "1", minPrice = 0, maxPrice = Infinity } = req.query;
-            const take = parseInt(limit);
+            const { limit = "10", page = "1", minPrice, maxPrice } = req.query;
+            const parsedLimit = parseInt(limit, 10);
+            const take = Math.max(parsedLimit || 10, 1);
             // Pages start at 1; negative or invalid pages fall back to page 1.
             const currentPage = Math.max(parseInt(page, 10) || 1, 1);
             const skip = (currentPage - 1) * take;
-            if (minPrice !== undefined && isNaN(Number(minPrice))) {
+            const parsedMinPrice = minPrice !== undefined ? Number(minPrice) : undefined;
+            const parsedMaxPrice = maxPrice !== undefined ? Number(maxPrice) : undefined;
+            if (parsedMinPrice !== undefined &&
+                (!Number.isFinite(parsedMinPrice) || parsedMinPrice < 0)) {
                 res.status(400).json({ message: "Invalid minPrice" });
                 return;
             }
-            if (maxPrice !== undefined && isNaN(Number(maxPrice))) {
+            if (parsedMaxPrice !== undefined &&
+                (!Number.isFinite(parsedMaxPrice) || parsedMaxPrice < 0)) {
                 res.status(400).json({ message: "Invalid maxPrice" });
+                return;
+            }
+            if (parsedMinPrice !== undefined &&
+                parsedMaxPrice !== undefined &&
+                parsedMinPrice > parsedMaxPrice) {
+                res.status(400).json({
+                    message: "minPrice cannot be greater than maxPrice",
+                });
                 return;
             }
             const category = yield categoryRepository.findOne({
@@ -549,20 +562,33 @@ exports.ProductController = {
                 res.status(404).json({ message: "Category not found" });
                 return;
             }
-            const [products, total] = yield productRepository.findAndCount({
-                where: {
-                    categories: { id: category.id },
-                    price: (0, typeorm_1.Raw)((alias) => `CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice AND CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`, {
-                        minPrice: Number(minPrice),
-                        maxPrice: Number(maxPrice),
-                    }),
-                    isActive: true,
-                },
-                relations: product_service_1.PRODUCT_RELATIONS,
-                take,
-                skip,
-                order: { createdAt: "DESC" },
-            });
+            const priceFilter = parsedMinPrice !== undefined || parsedMaxPrice !== undefined
+                ? (0, typeorm_1.Raw)((alias) => {
+                    const conditions = [];
+                    if (parsedMinPrice !== undefined)
+                        conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice`);
+                    if (parsedMaxPrice !== undefined)
+                        conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`);
+                    return conditions.join(" AND ");
+                }, Object.assign(Object.assign({}, (parsedMinPrice !== undefined && { minPrice: parsedMinPrice })), (parsedMaxPrice !== undefined && { maxPrice: parsedMaxPrice })))
+                : undefined;
+            const [{ maxPrice: categoryMaxPrice }, [products, total]] = yield Promise.all([
+                productRepository
+                    .createQueryBuilder("product")
+                    .innerJoin("product.categories", "category", "category.id = :categoryId", {
+                    categoryId: category.id,
+                })
+                    .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice")
+                    .where("product.isActive = :isActive", { isActive: true })
+                    .getRawOne(),
+                productRepository.findAndCount({
+                    where: Object.assign(Object.assign({ categories: { id: category.id } }, (priceFilter !== undefined && { price: priceFilter })), { isActive: true }),
+                    relations: product_service_1.PRODUCT_RELATIONS,
+                    take,
+                    skip,
+                    order: { createdAt: "DESC" },
+                }),
+            ]);
             const formattedProducts = yield (0, product_service_1.attachProductSeoKeywords)(products.map((product) => (0, exports.formatProductResponse)(product)));
             res.status(200).json({
                 data: formattedProducts,
@@ -571,6 +597,7 @@ exports.ProductController = {
                     page: currentPage,
                     limit: take,
                     totalPages: Math.ceil(total / take),
+                    maximumPrice: categoryMaxPrice === null ? null : Number(categoryMaxPrice),
                 },
             });
         }

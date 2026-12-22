@@ -144,9 +144,23 @@ export const ProductController = {
         .select("product.id", "id");
 
       const min =
-        minPrice !== undefined ? parseFloat(minPrice as string) : undefined;
+        minPrice !== undefined && minPrice !== "" ? Number(minPrice) : undefined;
       const max =
-        maxPrice !== undefined ? parseFloat(maxPrice as string) : undefined;
+        maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : undefined;
+      if (min !== undefined && (!Number.isFinite(min) || min < 0)) {
+        res.status(400).json({ message: "Invalid minPrice" });
+        return;
+      }
+      if (max !== undefined && (!Number.isFinite(max) || max < 0)) {
+        res.status(400).json({ message: "Invalid maxPrice" });
+        return;
+      }
+      if (min !== undefined && max !== undefined && min > max) {
+        res
+          .status(400)
+          .json({ message: "minPrice cannot be greater than maxPrice" });
+        return;
+      }
 
       if (category) {
         baseQuery
@@ -181,12 +195,31 @@ export const ProductController = {
         else baseQuery.andWhere("1 = 0");
       }
 
-      if (!isNaN(min as any)) {
-        baseQuery.andWhere("product.price >= :minPrice", { minPrice: min });
+      if (min !== undefined) {
+        baseQuery.andWhere(
+          "CAST(product.price AS DECIMAL(10, 2)) >= :minPrice",
+          { minPrice: min },
+        );
       }
-      if (!isNaN(max as any)) {
-        baseQuery.andWhere("product.price <= :maxPrice", { maxPrice: max });
+      if (max !== undefined) {
+        baseQuery.andWhere(
+          "CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice",
+          { maxPrice: max },
+        );
       }
+
+      // Highest price across all products (ignores the price filter) so the
+      // frontend can size its price slider.
+      const maxPriceQuery = productRepository
+        .createQueryBuilder("product")
+        .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice");
+      if (active === "true")
+        maxPriceQuery.where("product.isActive = :isActive", { isActive: true });
+      const highest = await maxPriceQuery.getRawOne<{
+        maxPrice: string | null;
+      }>();
+      const maximumPrice =
+        highest?.maxPrice == null ? null : Number(highest.maxPrice);
 
       if (sort === "price_asc" || sort === "price_desc")
         baseQuery.orderBy(
@@ -213,6 +246,7 @@ export const ProductController = {
             page: Math.max(parseInt(page as string, 10) || 1, 1),
             limit: take,
             totalPages: Math.ceil(total / take),
+            maximumPrice,
           },
         });
         return;
@@ -250,6 +284,7 @@ export const ProductController = {
           page: Math.max(parseInt(page as string, 10) || 1, 1),
           limit: take,
           totalPages: Math.ceil(total / take),
+          maximumPrice,
         },
       });
     } catch (error) {
@@ -594,19 +629,41 @@ export const ProductController = {
   getProductsByCategoryId: async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
-      const { limit = "10", page = "1", minPrice=0, maxPrice=Infinity } = req.query;
+      const { limit = "10", page = "1", minPrice, maxPrice } = req.query;
 
-      const take = parseInt(limit as string);
+      const parsedLimit = parseInt(limit as string, 10);
+      const take = Math.max(parsedLimit || 10, 1);
       // Pages start at 1; negative or invalid pages fall back to page 1.
       const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
       const skip = (currentPage - 1) * take;
 
-      if (minPrice !== undefined && isNaN(Number(minPrice))) {
+      const parsedMinPrice =
+        minPrice !== undefined ? Number(minPrice) : undefined;
+      const parsedMaxPrice =
+        maxPrice !== undefined ? Number(maxPrice) : undefined;
+
+      if (
+        parsedMinPrice !== undefined &&
+        (!Number.isFinite(parsedMinPrice) || parsedMinPrice < 0)
+      ) {
         res.status(400).json({ message: "Invalid minPrice" });
         return;
       }
-      if (maxPrice !== undefined && isNaN(Number(maxPrice))) {
+      if (
+        parsedMaxPrice !== undefined &&
+        (!Number.isFinite(parsedMaxPrice) || parsedMaxPrice < 0)
+      ) {
         res.status(400).json({ message: "Invalid maxPrice" });
+        return;
+      }
+      if (
+        parsedMinPrice !== undefined &&
+        parsedMaxPrice !== undefined &&
+        parsedMinPrice > parsedMaxPrice
+      ) {
+        res.status(400).json({
+          message: "minPrice cannot be greater than maxPrice",
+        });
         return;
       }
 
@@ -619,24 +676,42 @@ export const ProductController = {
         return;
       }
 
-      const [products, total] = await productRepository.findAndCount({
+      const priceFilter =
+        parsedMinPrice !== undefined || parsedMaxPrice !== undefined
+          ? Raw((alias) => {
+              const conditions: string[] = [];
+              if (parsedMinPrice !== undefined)
+                conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice`);
+              if (parsedMaxPrice !== undefined)
+                conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`);
+              return conditions.join(" AND ");
+            }, {
+              ...(parsedMinPrice !== undefined && { minPrice: parsedMinPrice }),
+              ...(parsedMaxPrice !== undefined && { maxPrice: parsedMaxPrice }),
+            })
+          : undefined;
+
+      const [{ maxPrice: categoryMaxPrice }, [products, total]] = await Promise.all([
+        productRepository
+          .createQueryBuilder("product")
+          .innerJoin("product.categories", "category", "category.id = :categoryId", {
+            categoryId: category.id,
+          })
+          .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice")
+          .where("product.isActive = :isActive", { isActive: true })
+          .getRawOne<{ maxPrice: string | null }>(),
+        productRepository.findAndCount({
         where: {
           categories: { id: category.id },
-          price: Raw(
-            (alias) =>
-              `CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice AND CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`,
-            {
-              minPrice: Number(minPrice),
-              maxPrice: Number(maxPrice),
-            },
-          ),
+          ...(priceFilter !== undefined && { price: priceFilter }),
           isActive: true,
         },
         relations: PRODUCT_RELATIONS,
         take,
         skip,
         order: { createdAt: "DESC" },
-      });
+        }),
+      ]);
 
       const formattedProducts = await attachProductSeoKeywords(
         products.map((product) => formatProductResponse(product)),
@@ -649,6 +724,8 @@ export const ProductController = {
           page: currentPage,
           limit: take,
           totalPages: Math.ceil(total / take),
+          maximumPrice:
+            categoryMaxPrice === null ? null : Number(categoryMaxPrice),
         },
       });
     } catch (error) {
