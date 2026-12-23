@@ -23,6 +23,7 @@ import { ApiError } from "../utils/api-error";
 import { StockStatus } from "../entities/stock-status.entity";
 import { getDefaultSystemLanguage } from "./system-language.service";
 import { resolveCustomerGroups } from "./customer-group.service";
+import { computeInStock } from "./product-pricing.service";
 
 // Finds a stock status by id or name (any case); null if none matches.
 export const findStockStatus = async (
@@ -206,28 +207,42 @@ export const deleteProductWithSeo = async (id: string) =>
     // preserved so historical and pending orders remain intact.
     await manager.getRepository("cart_items").delete({ productId: id });
 
-    // Remove other catalog/user-facing links to the unavailable product.
-    // Product data itself is retained so the product can be restored later.
     await manager.getRepository("wishlist_items").delete({ productId: id });
-    await manager.query(
-      `DELETE FROM "product_related" WHERE "productId" = $1 OR "relatedProductId" = $1`,
-      [id],
-    );
-    await manager.query(
-      `DELETE FROM "product_categories" WHERE "productId" = $1`,
-      [id],
-    );
-    await manager.query(
-      `DELETE FROM "product_downloads" WHERE "productId" = $1`,
-      [id],
-    );
-    await manager.query(
-      `DELETE FROM "message_products" WHERE "productId" = $1`,
-      [id],
-    );
 
+    // Category, related-product, download and message links are kept so a
+    // restore brings them back. TypeORM joins hide soft-deleted products.
     await productRepo.softRemove(product);
   });
+
+// Restores a soft-deleted product as inactive, so it can be reviewed before it
+// goes live. The SEO URL was removed on delete and is regenerated from the title.
+export const restoreProduct = async (id: string) =>
+  AppDataSource.transaction(async (manager) => {
+    const repo = manager.getRepository(Product);
+    const product = await repo.findOne({
+      where: { id },
+      withDeleted: true,
+      lock: { mode: "pessimistic_write" },
+    });
+    if (!product) throw new ApiError(404, "Product not found");
+    if (!product.deletedAt) throw new ApiError(409, "Product is not deleted");
+    const duplicate = await repo
+      .createQueryBuilder("product")
+      .where("LOWER(TRIM(product.title)) = LOWER(TRIM(:title))", {
+        title: product.title,
+      })
+      .getOne();
+    if (duplicate)
+      throw new ApiError(409, "A product with this title already exists");
+    await repo.update(id, { deletedAt: null, isActive: false });
+    const seoUrl = await syncProductSeoUrl(manager, product);
+    const restored = await repo.findOneOrFail({
+      where: { id },
+      relations: PRODUCT_RELATIONS,
+    });
+    return { ...productResponse(restored), seoKeyword: seoUrl.keyword };
+  });
+
 export const cleanRichText = (value: string) =>
   sanitizeHtml(value, {
     allowedTags: [
@@ -543,9 +558,10 @@ export const saveProduct = async (
       if (duplicate)
         throw new ApiError(409, "A product with this title already exists");
     }
-    // inStock is derived from the retail quantity; any client value is ignored.
-    if (!id || dto.quantity !== undefined)
-      product.inStock = Number(product.quantity) > 0;
+    // inStock is derived from the retail quantity (always true when stock is
+    // not tracked); any client value is ignored.
+    if (!id || dto.quantity !== undefined || dto.subtractStock !== undefined)
+      product.inStock = computeInStock(product);
     for (const [key, kind] of [
       ["weightClass", "weight"],
       ["wholesaleWeightClass", "weight"],

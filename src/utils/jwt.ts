@@ -3,11 +3,18 @@ import * as dotenv from "dotenv";
 
 dotenv.config();
 
+export type TokenScope = "store" | "admin";
+
 export interface TokenPayload {
   userId: string;
   email: string;
   accountType?: "user" | "system-user";
+  scope?: TokenScope;
 }
+
+// Tokens issued before scopes existed belong to the store login.
+export const getTokenScope = (payload: TokenPayload): TokenScope =>
+  payload.scope ?? "store";
 
 const jwtOptions: jwt.SignOptions = {
   expiresIn: 10 * 60 * 60, // 10 hours in seconds

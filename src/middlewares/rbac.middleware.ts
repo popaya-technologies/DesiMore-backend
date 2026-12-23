@@ -20,6 +20,23 @@ export const requireStaff = (req: Request, res: Response, next: NextFunction) =>
   next();
 };
 
+// Super admin only; staff permissions do not grant access.
+export const requireSuperAdmin = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (!req.user) {
+    res.status(401).json({ message: "Unauthorized" });
+    return;
+  }
+  if (req.user.userRole !== "su") {
+    res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  next();
+};
+
 // Product read permission also belongs to shoppers; editor metadata needs a write permission.
 export const checkAnyPermission =
   (resource: string, actions: string[]) =>

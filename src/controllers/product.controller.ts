@@ -19,6 +19,7 @@ import {
   PRODUCT_RELATIONS,
   getProductSeoKeyword,
   deleteProductWithSeo,
+  restoreProduct,
   attachProductSeoKeywords,
   findStockStatus,
 } from "../services/product.service";
@@ -46,6 +47,36 @@ const splitIds = (val: any): string[] => {
 };
 
 export const formatProductResponse = productResponse;
+
+// Storefront product responses, with SEO keywords attached.
+const presentProducts = (_req: Request, products: Product[]) =>
+  attachProductSeoKeywords(
+    products.map((product) => formatProductResponse(product)),
+  );
+
+// Parses the optional inStock=true|false query filter.
+const parseInStockFilter = (value: unknown) =>
+  value === "true" ? true : value === "false" ? false : undefined;
+
+// Product list status filter. "delete" lists soft-deleted products and is
+// limited to the super admin by the route.
+const PRODUCT_STATUSES = ["active", "inactive", "delete"] as const;
+type ProductStatus = (typeof PRODUCT_STATUSES)[number];
+
+// Applies the status to a query with alias "product". Without a status, live
+// products are returned whether or not they are active.
+const applyProductStatus = (
+  query: SelectQueryBuilder<Product>,
+  status?: ProductStatus,
+) => {
+  if (status === "delete")
+    query.withDeleted().andWhere("product.deletedAt IS NOT NULL");
+  else if (status)
+    query.andWhere("product.isActive = :isActive", {
+      isActive: status === "active",
+    });
+  return query;
+};
 
 // Storefront sort keys. "featured" (the default) is the admin sort order.
 export const PRODUCT_SORTS = [
@@ -121,11 +152,16 @@ const applyProductSort = (
 };
 
 // Loads full products for ids, keeping the order of the ids.
-const loadProductsInOrder = async (ids: string[], relations: string[]) => {
+const loadProductsInOrder = async (
+  ids: string[],
+  relations: string[],
+  withDeleted = false,
+) => {
   if (!ids.length) return [];
   const rows = await productRepository.find({
     where: { id: In(ids) },
     relations,
+    withDeleted,
   });
   const byId = new Map(rows.map((row) => [row.id, row]));
   return ids.map((id) => byId.get(id)).filter((row): row is Product => !!row);
@@ -220,12 +256,14 @@ export const ProductController = {
         category,
         search: q,
         active,
+        status,
         page = "1",
         limit = "10",
         minPrice,
         maxPrice,
         sort,
         stockStatusId,
+        inStock,
       } = req.query;
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
@@ -235,10 +273,24 @@ export const ProductController = {
         return;
       }
 
+      if (status && !PRODUCT_STATUSES.includes(status as ProductStatus)) {
+        res.status(400).json({
+          message: `Invalid status. Use one of: ${PRODUCT_STATUSES.join(", ")}`,
+        });
+        return;
+      }
+      // "status" takes precedence over the older active=true filter.
+      const statusFilter =
+        (status as ProductStatus) ||
+        (active === "true" ? "active" : undefined);
+
       // 1. First get the product IDs that match our filters
-      const baseQuery = productRepository
-        .createQueryBuilder("product")
-        .select("product.id", "id");
+      const baseQuery = applyProductStatus(
+        productRepository
+          .createQueryBuilder("product")
+          .select("product.id", "id"),
+        statusFilter,
+      );
 
       const min =
         minPrice !== undefined && minPrice !== "" ? Number(minPrice) : undefined;
@@ -269,12 +321,6 @@ export const ProductController = {
         baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%` });
       }
 
-      if (active === "true") {
-        baseQuery.andWhere("product.isActive = :isActive", {
-          isActive: true,
-        });
-      }
-
       // Stock status filter: a stock status id or name.
       const requestedStockStatus =
         typeof stockStatusId === "string" && stockStatusId.trim()
@@ -292,6 +338,16 @@ export const ProductController = {
         else baseQuery.andWhere("1 = 0");
       }
 
+      const inStockFilter = parseInStockFilter(inStock);
+      if (inStock !== undefined && inStockFilter === undefined) {
+        res.status(400).json({ message: "inStock must be true or false" });
+        return;
+      }
+      if (inStockFilter !== undefined)
+        baseQuery.andWhere("product.inStock = :inStock", {
+          inStock: inStockFilter,
+        });
+
       if (min !== undefined) {
         baseQuery.andWhere(
           "CAST(product.price AS DECIMAL(10, 2)) >= :minPrice",
@@ -305,13 +361,14 @@ export const ProductController = {
         );
       }
 
-      // Highest price across all products (ignores the price filter) so the
+      // Highest price for the chosen status (ignores the price filter) so the
       // frontend can size its price slider.
-      const maxPriceQuery = productRepository
-        .createQueryBuilder("product")
-        .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice");
-      if (active === "true")
-        maxPriceQuery.where("product.isActive = :isActive", { isActive: true });
+      const maxPriceQuery = applyProductStatus(
+        productRepository
+          .createQueryBuilder("product")
+          .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice"),
+        statusFilter,
+      );
       const highest = await maxPriceQuery.getRawOne<{
         maxPrice: string | null;
       }>();
@@ -343,16 +400,14 @@ export const ProductController = {
       }
 
       // 3. Get complete product data, in the sorted order of the ids
-      const products = await loadProductsInOrder(productIds, [
-        "categories",
-        "brand",
-        "stockStatus",
-      ]);
+      const products = await loadProductsInOrder(
+        productIds,
+        ["categories", "brand", "stockStatus"],
+        statusFilter === "delete",
+      );
 
       // 4. Transform response to include only categoryIds
-      const response = await attachProductSeoKeywords(
-        products.map((product) => formatProductResponse(product)),
-      );
+      const response = await presentProducts(req, products);
 
       res.status(200).json({
         data: response,
@@ -386,7 +441,7 @@ export const ProductController = {
       res
         .status(200)
         .json(
-          (await attachProductSeoKeywords([formatProductResponse(product)]))[0],
+          (await presentProducts(req, [product]))[0],
         );
     } catch (error) {
       console.error(error);
@@ -421,14 +476,13 @@ export const ProductController = {
           take: Math.min(Math.max(take || 10, 1), 100),
         });
         res.json(
-          await attachProductSeoKeywords(
-            related
-              .filter(
-                (p) =>
-                  !p.dateAvailable ||
-                  p.dateAvailable <= new Date().toISOString().slice(0, 10),
-              )
-              .map((p) => productResponse(p)),
+          await presentProducts(
+            req,
+            related.filter(
+              (p) =>
+                !p.dateAvailable ||
+                p.dateAvailable <= new Date().toISOString().slice(0, 10),
+            ),
           ),
         );
         return;
@@ -464,9 +518,7 @@ export const ProductController = {
       res
         .status(200)
         .json(
-          await attachProductSeoKeywords(
-            related.map((p) => formatProductResponse(p)),
-          ),
+          await presentProducts(req, related),
         );
     } catch (error) {
       console.error(error);
@@ -509,9 +561,7 @@ export const ProductController = {
         .getManyAndCount();
 
       res.status(200).json({
-        data: await attachProductSeoKeywords(
-          products.map((p) => formatProductResponse(p)),
-        ),
+        data: await presentProducts(req, products),
         meta: {
           total,
           page: Math.max(parseInt(page as string, 10) || 1, 1),
@@ -656,6 +706,69 @@ export const ProductController = {
     }
   },
 
+  // Restore a soft-deleted product (Super admin only)
+  restoreProduct: async (req: Request, res: Response) => {
+    try {
+      res.status(200).json(await restoreProduct(req.params.id));
+    } catch (error) {
+      respondError(res, error);
+    }
+  },
+
+  // List soft-deleted products, most recently deleted first (Super admin only)
+  getDeletedProducts: async (req: Request, res: Response) => {
+    try {
+      const { search: q, page = "1", limit = "10" } = req.query;
+      const take = Math.max(parseInt(limit as string, 10) || 10, 1);
+      const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
+
+      const query = productRepository
+        .createQueryBuilder("product")
+        .withDeleted()
+        .leftJoinAndSelect("product.categories", "category")
+        .leftJoinAndSelect("product.brand", "brand")
+        .where("product.deletedAt IS NOT NULL");
+      if (typeof q === "string" && q.trim()) {
+        query.andWhere(
+          "(product.title ILIKE :q OR product.model ILIKE :q OR product.sku ILIKE :q)",
+          { q: `%${q.trim()}%` },
+        );
+      }
+
+      const [products, total] = await query
+        .orderBy("product.deletedAt", "DESC")
+        .addOrderBy("product.id", "ASC")
+        .skip((currentPage - 1) * take)
+        .take(take)
+        .getManyAndCount();
+
+      res.status(200).json({
+        data: products.map((product) => ({
+          id: product.id,
+          title: product.title,
+          model: product.model,
+          sku: product.sku,
+          price: product.price,
+          quantity: product.quantity,
+          mainImage: product.images?.[0] ?? null,
+          brand: product.brand
+            ? { id: product.brand.id, name: product.brand.name }
+            : null,
+          categories: product.categories.map(({ id, name }) => ({ id, name })),
+          deletedAt: product.deletedAt,
+        })),
+        meta: {
+          total,
+          page: currentPage,
+          limit: take,
+          totalPages: Math.ceil(total / take),
+        },
+      });
+    } catch (error) {
+      respondError(res, error);
+    }
+  },
+
   getProductsByCategory: async (req: Request, res: Response) => {
     try {
       const { slug } = req.params;
@@ -686,9 +799,7 @@ export const ProductController = {
         order: { createdAt: "DESC" },
       });
 
-      const formattedProducts = await attachProductSeoKeywords(
-        products.map((product) => formatProductResponse(product)),
-      );
+      const formattedProducts = await presentProducts(req, products);
 
       res.status(200).json({
         data: formattedProducts,
@@ -796,9 +907,7 @@ export const ProductController = {
         PRODUCT_RELATIONS,
       );
 
-      const formattedProducts = await attachProductSeoKeywords(
-        products.map((product) => formatProductResponse(product)),
-      );
+      const formattedProducts = await presentProducts(req, products);
 
       res.status(200).json({
         data: formattedProducts,

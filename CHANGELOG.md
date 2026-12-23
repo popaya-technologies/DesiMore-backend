@@ -2,6 +2,36 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-23
+
+### Added
+
+- Separate admin login for super admins (`su`) only: `POST
+  /api/admin/auth/login`, `/refresh-token` and `/logout`, using the
+  `adminAccessToken` and `adminRefreshToken` cookies. Requests that send
+  `X-Client: admin` are authenticated with those cookies; all others keep using
+  the store cookies. `/api/auth/login` is unchanged.
+- Login tokens carry a `scope` (`store` or `admin`) and are rejected on the other
+  side. Existing tokens without a scope count as `store`.
+- `PATCH /api/products/:id/restore` restores a soft-deleted product (super admin
+  only). The product comes back inactive, with an SEO keyword generated from its
+  title. Returns 404 for an unknown product, and 409 if the product is not
+  deleted or a live product has the same title.
+- `GET /api/products/deleted` lists soft-deleted products, most recently deleted
+  first, with `search` (title, model, SKU), `page` and `limit` (super admin
+  only).
+- `GET /api/products` accepts `status`: `active`, `inactive` or `delete`
+  (soft-deleted products, super admin only). It combines with the other filters,
+  also applies to `meta.maximumPrice`, and takes precedence over `active=true`.
+  An unknown `status` is rejected with 400.
+
+### Changed
+
+- Deleting a product now keeps its category, related-product, download and
+  message links so a restore brings them back. Cart and wishlist entries and the
+  SEO URL are still removed. Products deleted before this change have already
+  lost those links.
+
 ## 2026-12-22
 
 ### Added

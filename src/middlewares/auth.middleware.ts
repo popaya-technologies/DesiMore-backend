@@ -1,6 +1,11 @@
 import { Request, Response, NextFunction } from "express";
-import { verifyAccessToken, verifyRefreshToken } from "../utils/jwt";
-import { setTokens } from "../utils/helper";
+import {
+  getTokenScope,
+  TokenScope,
+  verifyAccessToken,
+  verifyRefreshToken,
+} from "../utils/jwt";
+import { COOKIE_NAMES, setTokens } from "../utils/helper";
 import { AppDataSource } from "../data-source";
 import { User } from "../entities/user.entity";
 import { RBACService } from "../services/rbac.service";
@@ -18,14 +23,20 @@ declare global {
 const userRepository = AppDataSource.getRepository(User);
 const systemUserRepository = AppDataSource.getRepository(SystemUser);
 
+// The admin panel sends "X-Client: admin". The header only selects which cookies
+// are read; the token scope and the account role are still verified.
+const getRequestScope = (req: Request): TokenScope =>
+  req.get("x-client")?.trim().toLowerCase() === "admin" ? "admin" : "store";
+
 export const authenticate = async (
   req: Request,
   res: Response,
   next: NextFunction,
 ) => {
   try {
-    const accessToken = req?.cookies?.accessToken;
-    const refreshToken = req?.cookies?.refreshToken;
+    const scope = getRequestScope(req);
+    const accessToken = req?.cookies?.[COOKIE_NAMES[scope].access];
+    const refreshToken = req?.cookies?.[COOKIE_NAMES[scope].refresh];
     let decoded: any;
 
     if (accessToken) {
@@ -37,6 +48,11 @@ export const authenticate = async (
       }
 
       const refreshPayload = verifyRefreshToken(refreshToken);
+
+      if (getTokenScope(refreshPayload) !== scope) {
+        res.status(401).json({ message: "Invalid refresh token" });
+        return;
+      }
 
       if (refreshPayload.accountType === "system-user") {
         const systemUser = await systemUserRepository.findOne({
@@ -58,21 +74,31 @@ export const authenticate = async (
       } else {
         const user = await userRepository.findOne({
           where: { id: refreshPayload.userId },
-          select: ["id", "email", "refreshToken"],
+          select: ["id", "email", "userRole", "refreshToken"],
         });
 
-        if (!user || user.refreshToken !== refreshToken) {
+        if (
+          !user ||
+          user.refreshToken !== refreshToken ||
+          (scope === "admin" && user.userRole !== "su")
+        ) {
           res.status(401).json({ message: "Invalid refresh token" });
           return;
         }
 
-        const tokens = setTokens(res, user.id, user.email, "user");
+        const tokens = setTokens(res, user.id, user.email, "user", scope);
         await userRepository.update(user.id, {
           refreshToken: tokens.refreshToken,
         });
         decoded = verifyAccessToken(tokens.accessToken);
       }
     }
+
+    if (getTokenScope(decoded) !== scope) {
+      res.status(401).json({ message: "Invalid access token" });
+      return;
+    }
+
     if (decoded.accountType === "system-user") {
       const systemUser = await systemUserRepository.findOne({
         where: { id: decoded.userId, isActive: true },
@@ -122,6 +148,12 @@ export const authenticate = async (
 
     if (!user) {
       res.status(401).json({ message: "User not found" });
+      return;
+    }
+
+    // The account may have lost super admin since the token was issued.
+    if (scope === "admin" && user.userRole !== "su") {
+      res.status(401).json({ message: "Unauthorized" });
       return;
     }
 

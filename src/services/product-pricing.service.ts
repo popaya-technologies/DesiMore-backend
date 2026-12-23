@@ -1,5 +1,6 @@
 import { EntityManager } from "typeorm";
 import { Product } from "../entities/product.entity";
+import { Store } from "../entities/store.entity";
 import { SelectedOptionDto } from "../dto/selected-option.dto";
 import { ApiError } from "../utils/api-error";
 import { isISO8601 } from "class-validator";
@@ -17,7 +18,29 @@ export interface PricingContext {
   customerGroupId: string | null;
   // Group whose discounts apply to the cart's wholesale summary.
   wholesaleGroupId: string | null;
+  // Store "stockCheckout" setting: retail orders may exceed available stock.
+  allowOutOfStockCheckout: boolean;
 }
+
+// A product whose stock is not tracked (subtractStock off) is always in stock.
+export const computeInStock = (
+  product: Pick<Product, "subtractStock" | "quantity">,
+) => product.subtractStock === false || Number(product.quantity) > 0;
+
+// The main (first created) store's stock options.
+export const loadStoreStockSettings = async (
+  manager: EntityManager,
+): Promise<{ displayStock: boolean; stockCheckout: boolean }> => {
+  const [store] = await manager.getRepository(Store).find({
+    select: ["id", "displayStock", "stockCheckout"],
+    order: { createdAt: "ASC" },
+    take: 1,
+  });
+  return {
+    displayStock: store?.displayStock === true,
+    stockCheckout: store?.stockCheckout === true,
+  };
+};
 
 // Uses the account's own group; an account without one falls back to the
 // default "Customer" / "Wholesaler" group for its channel.
@@ -35,6 +58,9 @@ export const resolvePricingContext = async (
     wholesaleGroupId: wholesale
       ? ownGroupId
       : await findDefaultCustomerGroupId("wholesaler", manager),
+    // Wholesale stock is always enforced.
+    allowOutOfStockCheckout:
+      !wholesale && (await loadStoreStockSettings(manager)).stockCheckout,
   };
 };
 
@@ -100,6 +126,7 @@ export const quoteProduct = (
   selected: SelectedOptionDto[] = [],
   wholesale = false,
   customerGroupId: string | null = null,
+  allowOutOfStock = false,
 ) => {
   const today = new Date().toISOString().slice(0, 10);
   if (!product || !product.isActive)
@@ -114,12 +141,13 @@ export const quoteProduct = (
     1;
   if (!Number.isInteger(quantity) || quantity < minimum)
     throw new ApiError(400, "Minimum quantity is " + minimum);
-  if (!wholesale && !product.inStock)
+  if (!wholesale && !allowOutOfStock && !computeInStock(product))
     throw new ApiError(400, "Product is out of stock");
   const available = Number(
     wholesale ? product.wholesaleQuantity : product.quantity,
   );
   if (
+    !allowOutOfStock &&
     (wholesale || product.subtractStock !== false) &&
     (!Number.isFinite(available) || quantity > available)
   )
@@ -169,7 +197,7 @@ export const quoteProduct = (
     const values = ids.map((id) => {
       const value = option.values.find((v) => v.id === id);
       if (!value) throw new ApiError(400, "Unknown option value");
-      if (value.subtractStock && quantity > value.quantity)
+      if (!allowOutOfStock && value.subtractStock && quantity > value.quantity)
         throw new ApiError(400, "Insufficient option stock");
       priceDelta += (value.pricePrefix === "-" ? -1 : 1) * Number(value.price);
       pointsDelta +=

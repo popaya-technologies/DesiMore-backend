@@ -1,0 +1,196 @@
+// No database connection; repository doubles only.
+process.env.NODE_ENV = "test"; // Secure cookies are not sent over plain HTTP.
+process.env.JWT_SECRET = "test-access-secret";
+process.env.JWT_REFRESH_SECRET = "test-refresh-secret";
+const { test, before, beforeEach, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { randomUUID } = require("node:crypto");
+const bcrypt = require("bcryptjs");
+const express = require("express");
+const cookieParser = require("cookie-parser");
+const request = require("supertest");
+const { AppDataSource: db } = require("../src/data-source");
+const { User } = require("../src/entities/user.entity");
+const { SystemUser } = require("../src/entities/system-user.entity");
+const { RBACService } = require("../src/services/rbac.service");
+const { generateAccessToken, generateRefreshToken } = require("../src/utils/jwt");
+
+const users = new Map(), systemUsers = new Map();
+const matches = (row, where) => Object.entries(where).every(([k, v]) => row[k] === v);
+const find = (rows, where) => [...rows.values()].find((r) => matches(r, where)) ?? null;
+const userRepo = {
+  findOne: async ({ where }) => find(users, where),
+  update: async (where, changes) => {
+    const row = find(users, typeof where === "string" ? { id: where } : where);
+    if (row) Object.assign(row, changes);
+    return { affected: row ? 1 : 0 };
+  },
+};
+const systemRepo = {
+  findOne: async ({ where }) => find(systemUsers, where),
+  createQueryBuilder: () => {
+    let identifier;
+    const qb = {
+      addSelect: () => qb,
+      leftJoinAndSelect: () => qb,
+      where: (_sql, params) => { identifier = params.identifier; return qb; },
+      getOne: async () =>
+        [...systemUsers.values()].find((u) => [u.email, u.username].includes(identifier)) ?? null,
+    };
+    return qb;
+  },
+};
+const originalRepo = db.getRepository;
+const originalRoles = RBACService.getUserRoles, originalPermissions = RBACService.getUserPermissions;
+db.getRepository = (entity) =>
+  entity === User ? userRepo : entity === SystemUser ? systemRepo : originalRepo.call(db, entity);
+RBACService.getUserRoles = async () => [];
+RBACService.getUserPermissions = async () => [];
+// Modules read their repositories on load, so force a load with the doubles.
+for (const path of [
+  "../src/middlewares/auth.middleware",
+  "../src/controllers/auth.controller",
+  "../src/controllers/admin-auth.controller",
+  "../src/routes/auth.routes",
+  "../src/routes/admin-auth.routes",
+]) delete require.cache[require.resolve(path)];
+const { authenticate } = require("../src/middlewares/auth.middleware");
+const app = express();
+app.use(express.json());
+app.use(cookieParser());
+app.use("/api/auth", require("../src/routes/auth.routes").default);
+app.use("/api/admin/auth", require("../src/routes/admin-auth.routes").default);
+app.get("/whoami", authenticate, (req, res) => res.json({ id: req.user.id }));
+
+const password = "correct-password";
+let hash;
+const addUser = (name, userRole) => {
+  const user = Object.assign(new User(), {
+    id: randomUUID(), username: name, email: `${name}@example.test`, userRole, password: hash, refreshToken: null,
+  });
+  users.set(user.id, user);
+  return user;
+};
+const login = (client, email, path = "/api/admin/auth/login", pw = password) =>
+  client.post(path).send({ email, password: pw });
+const cookieNames = (res) => (res.headers["set-cookie"] ?? []).map((c) => c.split("=")[0]).sort();
+let admin, customer;
+
+before(async () => { hash = await bcrypt.hash(password, 4); });
+beforeEach(() => {
+  users.clear(); systemUsers.clear();
+  admin = addUser("root", "su");
+  customer = addUser("shopper", "customer");
+});
+after(() => {
+  db.getRepository = originalRepo;
+  RBACService.getUserRoles = originalRoles;
+  RBACService.getUserPermissions = originalPermissions;
+});
+
+test("su logs in by email or username and gets only admin cookies", async () => {
+  for (const identifier of ["ROOT@example.test", "root"]) {
+    const res = await login(request(app), identifier);
+    assert.equal(res.status, 200);
+    assert.deepEqual(cookieNames(res), ["adminAccessToken", "adminRefreshToken"]);
+    assert(res.headers["set-cookie"].every((c) => /HttpOnly/i.test(c)));
+    assert.equal(res.body.userRole, "su");
+    assert.equal(res.body.password, undefined);
+    assert.equal(res.body.refreshToken, undefined);
+  }
+});
+
+test("every other account and bad input gets the same 401 without cookies", async () => {
+  addUser("trader", "wholesaler");
+  addUser("manager", "admin");
+  const system = Object.assign(new SystemUser(), {
+    id: randomUUID(), username: "staff", email: "staff@example.test", password: hash, isActive: true,
+  });
+  systemUsers.set(system.id, system);
+  const attempts = [
+    ...["shopper", "trader", "manager", "staff", "missing"].map((u) => ({ email: `${u}@example.test`, password })),
+    { email: admin.email, password: "wrong" },
+    {},
+  ];
+  for (const body of attempts) {
+    const res = await request(app).post("/api/admin/auth/login").send(body);
+    assert.equal(res.status, 401, JSON.stringify(body));
+    assert.deepEqual(res.body, { message: "Invalid credentials" });
+    assert.deepEqual(cookieNames(res), []);
+  }
+  // The store login still serves system users.
+  assert.equal((await login(request(app), system.email, "/api/auth/login")).status, 200);
+});
+
+test("store and admin sessions coexist, and admin logout leaves the store session", async () => {
+  const browser = request.agent(app);
+  await login(browser, customer.email, "/api/auth/login").expect(200);
+  await login(browser, admin.email).expect(200);
+  assert.equal((await browser.get("/whoami")).body.id, customer.id);
+  assert.equal((await browser.get("/whoami").set("X-Client", "admin")).body.id, admin.id);
+  assert.equal((await browser.get("/api/auth/me").set("X-Client", "admin")).body.user.id, admin.id);
+
+  const out = await browser.post("/api/admin/auth/logout").expect(200);
+  assert.deepEqual(cookieNames(out), ["adminAccessToken", "adminRefreshToken"]);
+  assert.equal(admin.refreshToken, null);
+  assert.notEqual(customer.refreshToken, null);
+  await browser.get("/whoami").set("X-Client", "admin").expect(401);
+  assert.equal((await browser.get("/whoami")).body.id, customer.id);
+});
+
+test("tokens are rejected on the other side; unscoped tokens count as store", async () => {
+  const payload = { userId: admin.id, email: admin.email, accountType: "user" };
+  const access = (scope) => generateAccessToken({ ...payload, scope });
+  const refresh = (scope) => generateRefreshToken({ ...payload, scope });
+  const get = (cookie, client) => {
+    const req = request(app).get("/whoami").set("Cookie", cookie);
+    return client ? req.set("X-Client", client) : req;
+  };
+  await get(`adminAccessToken=${access("store")}`, "admin").expect(401);
+  await get(`adminAccessToken=${generateAccessToken(payload)}`, "admin").expect(401);
+  await get(`accessToken=${access("admin")}`).expect(401);
+  await get(`accessToken=${generateAccessToken(payload)}`).expect(200);
+
+  admin.refreshToken = refresh("store");
+  await get(`adminRefreshToken=${admin.refreshToken}`, "admin").expect(401);
+  await request(app).post("/api/admin/auth/refresh-token")
+    .set("Cookie", `adminRefreshToken=${admin.refreshToken}`).expect(401);
+  admin.refreshToken = refresh("admin");
+  await get(`refreshToken=${admin.refreshToken}`).expect(401);
+  await request(app).post("/api/auth/refresh-token")
+    .set("Cookie", `refreshToken=${admin.refreshToken}`).expect(400);
+});
+
+test("refresh renews only admin cookies and needs the current token", async () => {
+  const call = (token) => {
+    const req = request(app).post("/api/admin/auth/refresh-token");
+    return token ? req.set("Cookie", `adminRefreshToken=${token}`) : req;
+  };
+  await call().expect(401);
+  await call("garbage").expect(401);
+  await login(request(app), admin.email).expect(200);
+  const token = admin.refreshToken;
+  assert.deepEqual(cookieNames(await call(token).expect(200)), ["adminAccessToken", "adminRefreshToken"]);
+
+  // authenticate also renews when only the refresh cookie is left.
+  const renewed = await request(app).get("/whoami").set("X-Client", "admin")
+    .set("Cookie", `adminRefreshToken=${admin.refreshToken}`).expect(200);
+  assert.deepEqual(cookieNames(renewed), ["adminAccessToken", "adminRefreshToken"]);
+
+  const old = admin.refreshToken;
+  admin.refreshToken = "replaced-by-newer-login";
+  await call(old).expect(401);
+  await request(app).post("/api/admin/auth/logout").set("Cookie", `adminRefreshToken=${old}`).expect(200);
+  assert.equal(admin.refreshToken, "replaced-by-newer-login");
+});
+
+test("an account that loses su loses its admin session", async () => {
+  const browser = request.agent(app);
+  await login(browser, admin.email).expect(200);
+  await browser.get("/whoami").set("X-Client", "admin").expect(200);
+  admin.userRole = "customer";
+  await browser.get("/whoami").set("X-Client", "admin").expect(401);
+  await browser.post("/api/admin/auth/refresh-token").expect(401);
+  await request(app).get("/whoami").set("X-Client", "admin")
+    .set("Cookie", `adminRefreshToken=${admin.refreshToken}`).expect(401);
+});

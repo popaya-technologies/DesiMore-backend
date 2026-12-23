@@ -10,6 +10,7 @@ import {
 import {
   generateAccessToken,
   generateRefreshToken,
+  getTokenScope,
   verifyRefreshToken,
 } from "../utils/jwt";
 import * as bcrypt from "bcryptjs";
@@ -449,6 +450,11 @@ export const AuthController = {
       }
 
       const decoded = verifyRefreshToken(refreshToken);
+
+      if (getTokenScope(decoded) !== "store") {
+        res.status(400).json({ message: "Invalid refresh token" });
+        return;
+      }
 
       if (decoded.accountType === "system-user") {
         const systemUser = await systemUserRepository.findOne({

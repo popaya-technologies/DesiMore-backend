@@ -1,10 +1,11 @@
 // routes/product.routes.ts
-import { Router } from "express";
+import { NextFunction, Request, Response, Router } from "express";
 import { ProductController } from "../controllers/product.controller";
 import { authenticate } from "../middlewares/auth.middleware";
 import {
   checkPermission,
   checkAnyPermission,
+  requireSuperAdmin,
 } from "../middlewares/rbac.middleware";
 import multer from "multer";
 import { isUUID } from "class-validator";
@@ -17,6 +18,13 @@ router.param("id", (_req, res, next, id) => {
   }
   next();
 });
+
+// The product list is public, except for deleted products.
+const onlyForDeleted =
+  (middleware: typeof requireSuperAdmin | typeof authenticate) =>
+  (req: Request, res: Response, next: NextFunction) =>
+    req.query.status === "delete" ? middleware(req, res, next) : next();
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 5 * 1024 * 1024 },
@@ -50,8 +58,19 @@ router.get(
   checkAnyPermission("product", ["create", "update"]),
   ProductController.getProductForEdit,
 );
-router.get("/", ProductController.getProducts);
+router.get(
+  "/",
+  onlyForDeleted(authenticate),
+  onlyForDeleted(requireSuperAdmin),
+  ProductController.getProducts,
+);
 router.get("/search", ProductController.searchProducts);
+router.get(
+  "/deleted",
+  authenticate,
+  requireSuperAdmin,
+  ProductController.getDeletedProducts,
+);
 router.get(
   "/categories/:slug/products",
   ProductController.getProductsByCategory,
@@ -66,6 +85,13 @@ router.patch(
   authenticate,
   checkPermission("product", "update"),
   ProductController.updateProduct,
+);
+
+router.patch(
+  "/:id/restore",
+  authenticate,
+  requireSuperAdmin,
+  ProductController.restoreProduct,
 );
 
 router.delete(

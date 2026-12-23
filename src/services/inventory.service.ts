@@ -3,7 +3,7 @@ import { Product } from "../entities/product.entity";
 import { ProductOption } from "../entities/product-option.entity";
 import { Cart } from "../entities/cart.entity";
 import { repriceCart } from "./cart.service";
-import { PricingContext } from "./product-pricing.service";
+import { PricingContext, computeInStock } from "./product-pricing.service";
 import { ApiError } from "../utils/api-error";
 export interface InventoryReservation {
   productId: string;
@@ -47,7 +47,7 @@ export const reserveCartInventory = async (
         product.wholesaleQuantity -= item.quantity;
       } else {
         product.quantity = String(Number(product.quantity) - item.quantity);
-        product.inStock = Number(product.quantity) > 0;
+        product.inStock = computeInStock(product);
       }
     }
     const optionValueIds: string[] = [];
@@ -93,7 +93,7 @@ export const releaseInventory = async (
         if (row.wholesale) product.wholesaleQuantity += row.quantity;
         else {
           product.quantity = String(Number(product.quantity) + row.quantity);
-          product.inStock = Number(product.quantity) > 0;
+          product.inStock = computeInStock(product);
         }
       }
       for (const option of options)

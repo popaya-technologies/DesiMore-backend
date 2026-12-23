@@ -106,10 +106,15 @@ export const repriceCart = (cart: Cart, pricing: PricingContext) => {
       item.selectedOptions || [],
       wholesale,
       pricing.customerGroupId,
+      pricing.allowOutOfStockCheckout,
     );
     const available = Number(
       wholesale ? item.product.wholesaleQuantity : item.product.quantity,
     );
+    if (pricing.allowOutOfStockCheckout) {
+      quotes.set(item, result);
+      continue;
+    }
     if (
       (wholesale || item.product.subtractStock !== false) &&
       totals.get(item.productId) > available

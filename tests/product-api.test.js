@@ -33,8 +33,13 @@ const { Role } = require("../src/entities/role.entity");
 const { UserRole } = require("../src/entities/user-role.entity");
 const { Permission } = require("../src/entities/permission.entity");
 const { RolePermission } = require("../src/entities/role-permission.entity");
+const { SystemUser } = require("../src/entities/system-user.entity");
+const { SystemUserGroup } = require("../src/entities/system-user-group.entity");
 const { CartItem } = require("../src/entities/cart-item.entity");
 const { CustomerGroup } = require("../src/entities/customer-group.entity");
+const { SystemLanguage } = require("../src/entities/system-language.entity");
+const { LengthClass } = require("../src/entities/length-class.entity");
+const { WeightClass } = require("../src/entities/weight-class.entity");
 const { StockStatus } = require("../src/entities/stock-status.entity");
 const {
   ExpandProductForm1790035200000,
@@ -82,7 +87,6 @@ const payload = (overrides = {}) => ({
   mpn: "MPN",
   minimumQuantity: 1,
   subtractStock: true,
-  outOfStockStatus: "2_3_days",
   requiresShipping: true,
   lengthClass: "inch",
   weightClass: "pound",
@@ -122,6 +126,8 @@ before(async () => {
   await db.synchronize();
   const runner = db.createQueryRunner();
   const migration = new ExpandProductForm1790035200000();
+  // The entity no longer has this column, but the migration's down drops it.
+  await db.query('ALTER TABLE "products" ADD COLUMN "outOfStockStatus" varchar(30)');
   await runner.startTransaction();
   try {
     await migration.down(runner);
@@ -130,9 +136,13 @@ before(async () => {
     await runner.rollbackTransaction();
     throw error;
   }
+  const [outOfStock] = await db.getRepository(StockStatus).save([{ name: "Out Of Stock" }, { name: "In Stock" }, { name: "2-3 Days" }]);
+  await db.getRepository(SystemLanguage).save({ languageName: "English", code: "en", locale: "en-US", isDefault: true });
+  await db.getRepository(LengthClass).save({ lengthTitle: "Inch", lengthUnit: "in" });
+  await db.getRepository(WeightClass).save({ weightTitle: "Pound", weightUnit: "lb" });
   legacyId = randomUUID();
   await db.query(
-    'INSERT INTO products (id,title,price,summary,quantity,images,"wholesaleOrderQuantity") VALUES ($1,$2,10,$3,$4,$5,$6)',
+    'INSERT INTO products (id,title,price,summary,quantity,images,"wholesaleOrderQuantity","stockStatusId") VALUES ($1,$2,10,$3,$4,$5,$6,$7)',
     [
       legacyId,
       "Legacy product",
@@ -140,6 +150,7 @@ before(async () => {
       "5",
       ["https://example.com/old.jpg"],
       "12",
+      outOfStock.id,
     ],
   );
   await runner.startTransaction();
@@ -151,6 +162,7 @@ before(async () => {
     throw error;
   }
   await runner.release();
+  await db.query('ALTER TABLE "products" DROP COLUMN "outOfStockStatus"');
   await db.query('ALTER TABLE "product_attributes" ADD COLUMN "attributeId" uuid REFERENCES "attributes"("id") ON DELETE RESTRICT');
   await db.query('CREATE UNIQUE INDEX "UQ_product_attributes_product_attribute" ON "product_attributes" ("productId", "attributeId") WHERE "attributeId" IS NOT NULL');
   await db.query('ALTER TABLE "product_options" ADD COLUMN IF NOT EXISTS "optionId" uuid REFERENCES "options"("id") ON DELETE RESTRICT');
@@ -160,7 +172,6 @@ before(async () => {
   await db.query('ALTER TABLE "product_discounts" ADD COLUMN "customerGroupId" uuid NOT NULL REFERENCES "customer_groups"("id") ON DELETE RESTRICT');
   customerGroup = await db.getRepository(CustomerGroup).save({ name: "Customer", sortOrder: 0 });
   wholesalerGroup = await db.getRepository(CustomerGroup).save({ name: "Wholesaler", sortOrder: 1 });
-  await db.getRepository(StockStatus).save([{ name: "Out Of Stock" }, { name: "In Stock" }, { name: "2-3 Days" }]);
   brand = await db.getRepository(Brand).save({ name: "Test Brand", keyword: "test-brand" });
   category = await db
     .getRepository(Category)
@@ -704,7 +715,7 @@ test("concurrent checkouts cannot oversell", async () => {
     "0",
   );
 });
-test("product deletion cascades nested data and returns 404 for a missing product", async () => {
+test("product deletion hides the product but keeps its nested data", async () => {
   const product = await create();
   assert.equal(
     (await call("delete", "/api/products/" + product.id)).status,
@@ -718,7 +729,180 @@ test("product deletion cascades nested data and returns 404 for a missing produc
     'SELECT count(*)::int AS count FROM product_attributes WHERE "productId" = $1',
     [product.id],
   );
-  assert.equal(rows[0].count, 0);
+  assert.equal(rows[0].count, 1);
+  assert.equal(
+    (await call("delete", "/api/products/" + product.id)).status,
+    404,
+  );
+});
+
+test("a deleted product is hidden everywhere and restores with its links", async () => {
+  const download = await call("post", "/api/downloads").send({
+    name: "Restore manual",
+    url: "https://example.com/restore.pdf",
+  });
+  const related = await create();
+  const product = await create({
+    relatedProductIds: [related.id],
+    downloadIds: [download.body.id],
+  });
+  const parent = await create({ relatedProductIds: [product.id] });
+  const path = "/api/products/" + product.id;
+  assert.equal((await call("delete", path)).status, 200);
+
+  // Kept links must not expose the deleted product.
+  assert.equal((await call("get", path, null)).status, 404);
+  const parentEdit = await call("get", `/api/products/${parent.id}/edit`);
+  assert.deepEqual(parentEdit.body.relatedProductIds, []);
+  const inCategory = await call(
+    "get",
+    `/api/products/categories/id/${category.id}?limit=500`,
+    null,
+  );
+  assert.equal(inCategory.status, 200);
+  assert.ok(!inCategory.body.data.some((p) => p.id === product.id));
+  const categoryDetail = await call("get", "/api/categories/" + category.id, null);
+  assert.ok(!categoryDetail.body.products.some((p) => p.id === product.id));
+
+  const deleted = await call(
+    "get",
+    "/api/products/deleted?search=" + encodeURIComponent(product.title),
+  );
+  assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+  assert.equal(deleted.body.meta.total, 1);
+  assert.equal(deleted.body.data[0].id, product.id);
+  assert.ok(deleted.body.data[0].deletedAt);
+  assert.deepEqual(deleted.body.data[0].categories, [
+    { id: category.id, name: category.name },
+  ]);
+
+  const restored = await call("patch", path + "/restore");
+  assert.equal(restored.status, 200, JSON.stringify(restored.body));
+  assert.equal(restored.body.isActive, false);
+  assert.ok(restored.body.seoKeyword);
+  assert.deepEqual(restored.body.categoryIds, [category.id]);
+  assert.deepEqual(restored.body.relatedProductIds, [related.id]);
+  assert.deepEqual(restored.body.downloadIds, [download.body.id]);
+  assert.equal(restored.body.attributes.length, 1);
+  const parentAfter = await call("get", `/api/products/${parent.id}/edit`);
+  assert.deepEqual(parentAfter.body.relatedProductIds, [product.id]);
+  assert.equal((await call("patch", path + "/restore")).status, 409);
+});
+
+test("the product list filters by active, inactive and delete status", async () => {
+  const tag = "Status " + randomUUID();
+  const active = await create({ title: tag + " active", price: 11 });
+  const inactive = await create({
+    title: tag + " inactive",
+    isActive: false,
+    price: 12,
+  });
+  const removed = await create({ title: tag + " removed", price: 13 });
+  await call("delete", "/api/products/" + removed.id);
+  const list = (query, cookie) =>
+    call(
+      "get",
+      `/api/products?search=${encodeURIComponent(tag)}&sort=title_asc${query}`,
+      cookie,
+    );
+  const ids = (res) => {
+    assert.equal(res.status, 200, JSON.stringify(res.body));
+    assert.equal(res.body.meta.total, res.body.data.length);
+    return res.body.data.map((p) => p.id);
+  };
+
+  assert.deepEqual(ids(await list("", null)), [active.id, inactive.id]);
+  assert.deepEqual(ids(await list("&status=", null)), [active.id, inactive.id]);
+  assert.deepEqual(ids(await list("&active=true", null)), [active.id]);
+  assert.deepEqual(ids(await list("&status=active", null)), [active.id]);
+  assert.deepEqual(ids(await list("&status=inactive", null)), [inactive.id]);
+  assert.deepEqual(ids(await list("&status=inactive&active=true", null)), [
+    inactive.id,
+  ]);
+
+  const deleted = await list(`&status=delete&category=${category.id}`);
+  assert.deepEqual(ids(deleted), [removed.id]);
+  assert.ok(deleted.body.data[0].deletedAt);
+  assert.deepEqual(deleted.body.data[0].categoryIds, [category.id]);
+  assert.deepEqual(ids(await list("&status=delete&maxPrice=12")), []);
+
+  assert.equal((await list("&status=delete", null)).status, 401);
+  assert.equal((await list("&status=delete", customerCookie)).status, 403);
+  assert.equal((await list("&status=unknown", null)).status, 400);
+  assert.equal(
+    (await list("&status=delete&status=delete", null)).status,
+    400,
+  );
+
+  // Restored products move from the deleted list to the inactive list.
+  await call("patch", `/api/products/${removed.id}/restore`);
+  assert.deepEqual(ids(await list("&status=delete")), []);
+  assert.deepEqual(ids(await list("&status=inactive")), [
+    inactive.id,
+    removed.id,
+  ]);
+});
+
+test("restore rejects unknown products and titles already in use", async () => {
+  assert.equal(
+    (await call("patch", `/api/products/${randomUUID()}/restore`)).status,
+    404,
+  );
+  const product = await create();
+  await call("delete", "/api/products/" + product.id);
+  await create({ title: product.title });
+  assert.equal(
+    (await call("patch", `/api/products/${product.id}/restore`)).status,
+    409,
+  );
+});
+
+test("only the super admin can list or restore deleted products", async () => {
+  const product = await create();
+  await call("delete", "/api/products/" + product.id);
+  const group = await db.getRepository(SystemUserGroup).save({
+    name: "Product staff",
+    accessPermissions: ["product"],
+    modifyPermissions: ["product"],
+  });
+  const staff = await db.getRepository(SystemUser).save(
+    db.getRepository(SystemUser).create({
+      username: "staff",
+      firstName: "Test",
+      lastName: "Staff",
+      email: "staff@example.com",
+      password: "unused",
+      userGroupId: group.id,
+      isActive: true,
+    }),
+  );
+  const staffCookie =
+    "accessToken=" +
+    generateAccessToken({
+      userId: staff.id,
+      email: staff.email,
+      accountType: "system-user",
+    });
+  // Proves the staff account works and does hold product permissions.
+  assert.equal(
+    (await call("get", "/api/products/form-options", staffCookie)).status,
+    200,
+  );
+  for (const [cookie, status] of [
+    [null, 401],
+    [customerCookie, 403],
+    [staffCookie, 403],
+  ]) {
+    assert.equal(
+      (await call("get", "/api/products/deleted", cookie)).status,
+      status,
+    );
+    assert.equal(
+      (await call("patch", `/api/products/${product.id}/restore`, cookie))
+        .status,
+      status,
+    );
+  }
 });
 
 test("imports preserve new fields, sync images, support new columns and report row errors", async () => {
