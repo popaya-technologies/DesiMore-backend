@@ -18,6 +18,8 @@ router.param("id", (_req, res, next, id) => {
     }
     next();
 });
+// The product list is public, except for deleted products.
+const onlyForDeleted = (middleware) => (req, res, next) => req.query.status === "delete" ? middleware(req, res, next) : next();
 const upload = (0, multer_1.default)({
     storage: multer_1.default.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
@@ -27,14 +29,16 @@ router.post("/", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkPerm
 router.post("/imports", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkPermission)("product", "create"), upload.single("file"), product_controller_1.ProductController.importProducts);
 router.get("/form-options", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkAnyPermission)("product", ["create", "update"]), product_controller_1.ProductController.getFormOptions);
 router.get("/:id/edit", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkAnyPermission)("product", ["create", "update"]), product_controller_1.ProductController.getProductForEdit);
-router.get("/", product_controller_1.ProductController.getProducts);
+router.get("/", onlyForDeleted(auth_middleware_1.authenticate), onlyForDeleted(rbac_middleware_1.requireSuperAdmin), product_controller_1.ProductController.getProducts);
 router.get("/search", product_controller_1.ProductController.searchProducts);
+router.get("/deleted", auth_middleware_1.authenticate, rbac_middleware_1.requireSuperAdmin, product_controller_1.ProductController.getDeletedProducts);
 router.get("/categories/:slug/products", product_controller_1.ProductController.getProductsByCategory);
 // router.get("/categories", ProductController.getProductsByCategoryIds);
 router.get("/categories/id/:id", product_controller_1.ProductController.getProductsByCategoryId);
 router.get("/:id/related", product_controller_1.ProductController.getRelatedProducts);
 router.get("/:id", product_controller_1.ProductController.getProductById);
 router.patch("/:id", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkPermission)("product", "update"), product_controller_1.ProductController.updateProduct);
+router.patch("/:id/restore", auth_middleware_1.authenticate, rbac_middleware_1.requireSuperAdmin, product_controller_1.ProductController.restoreProduct);
 router.delete("/:id", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkPermission)("product", "delete"), product_controller_1.ProductController.deleteProduct);
 router.use((error, _req, res, _next) => {
     res

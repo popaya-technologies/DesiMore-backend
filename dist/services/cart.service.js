@@ -81,8 +81,12 @@ const repriceCart = (cart, pricing) => {
                 optionTotals.set(id, (optionTotals.get(id) || 0) + item.quantity);
     }
     for (const item of cart.items) {
-        const result = (0, product_pricing_service_1.quoteProduct)(item.product, item.quantity, item.selectedOptions || [], wholesale, pricing.customerGroupId);
+        const result = (0, product_pricing_service_1.quoteProduct)(item.product, item.quantity, item.selectedOptions || [], wholesale, pricing.customerGroupId, pricing.allowOutOfStockCheckout);
         const available = Number(wholesale ? item.product.wholesaleQuantity : item.product.quantity);
+        if (pricing.allowOutOfStockCheckout) {
+            quotes.set(item, result);
+            continue;
+        }
         if ((wholesale || item.product.subtractStock !== false) &&
             totals.get(item.productId) > available)
             throw new api_error_1.ApiError(400, "Combined cart quantity exceeds stock");

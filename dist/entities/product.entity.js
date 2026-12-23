@@ -41,10 +41,6 @@ __decorate([
     __metadata("design:type", Boolean)
 ], Product.prototype, "subtractStock", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: "varchar", default: "out_of_stock", length: 30 }),
-    __metadata("design:type", String)
-], Product.prototype, "outOfStockStatus", void 0);
-__decorate([
     (0, typeorm_1.Column)({ type: "uuid" }),
     __metadata("design:type", String)
 ], Product.prototype, "stockStatusId", void 0);

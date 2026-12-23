@@ -9,7 +9,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.checkPermission = exports.checkPermissionOnAny = exports.checkAnyPermission = exports.requireStaff = void 0;
+exports.checkPermission = exports.checkPermissionOnAny = exports.checkAnyPermission = exports.requireSuperAdmin = exports.requireStaff = void 0;
 const rbac_service_1 = require("../services/rbac.service");
 // Shopper roles carry some of the same permissions as staff (e.g. order:read for
 // their own orders), so staff-only routes must also reject them explicitly.
@@ -27,6 +27,19 @@ const requireStaff = (req, res, next) => {
     next();
 };
 exports.requireStaff = requireStaff;
+// Super admin only; staff permissions do not grant access.
+const requireSuperAdmin = (req, res, next) => {
+    if (!req.user) {
+        res.status(401).json({ message: "Unauthorized" });
+        return;
+    }
+    if (req.user.userRole !== "su") {
+        res.status(403).json({ message: "Forbidden" });
+        return;
+    }
+    next();
+};
+exports.requireSuperAdmin = requireSuperAdmin;
 // Product read permission also belongs to shoppers; editor metadata needs a write permission.
 const checkAnyPermission = (resource, actions) => (req, res, next) => {
     var _a;

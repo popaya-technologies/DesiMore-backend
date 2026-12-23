@@ -17,6 +17,7 @@ const customer_group_routes_1 = __importDefault(require("./routes/customer-group
 // import customerApprovalRoutes from "./routes/customer-approval.routes";
 const cookie_parser_1 = __importDefault(require("cookie-parser"));
 const auth_routes_1 = __importDefault(require("./routes/auth.routes"));
+const admin_auth_routes_1 = __importDefault(require("./routes/admin-auth.routes"));
 const rbac_routes_1 = __importDefault(require("./routes/rbac.routes"));
 const product_routes_1 = __importDefault(require("./routes/product.routes"));
 const category_routes_1 = __importDefault(require("./routes/category.routes"));
@@ -124,6 +125,7 @@ app.use("/api/error-logs", error_log_routes_1.default);
 app.use("/api/customer-groups", customer_group_routes_1.default);
 // app.use("/api/customer-approvals", customerApprovalRoutes);
 app.use("/api/auth", auth_routes_1.default);
+app.use("/api/admin/auth", admin_auth_routes_1.default);
 app.use("/api/rbac", rbac_routes_1.default);
 app.use("/api/products", product_routes_1.default);
 app.use("/api/categories", category_routes_1.default);

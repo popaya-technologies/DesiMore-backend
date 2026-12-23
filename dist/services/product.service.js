@@ -23,7 +23,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.saveProduct = exports.productResponse = exports.validateProductInput = exports.normalizeProductInput = exports.validateAssetUrl = exports.cleanRichText = exports.deleteProductWithSeo = exports.attachProductSeoKeywords = exports.getProductSeoKeyword = exports.seoKeywordFromTitle = exports.PRODUCT_RELATIONS = exports.findStockStatus = exports.stockStatusKey = void 0;
+exports.saveProduct = exports.productResponse = exports.validateProductInput = exports.normalizeProductInput = exports.validateAssetUrl = exports.cleanRichText = exports.restoreProduct = exports.deleteProductWithSeo = exports.attachProductSeoKeywords = exports.getProductSeoKeyword = exports.seoKeywordFromTitle = exports.PRODUCT_RELATIONS = exports.findStockStatus = void 0;
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
 const typeorm_1 = require("typeorm");
@@ -49,23 +49,15 @@ const api_error_1 = require("../utils/api-error");
 const stock_status_entity_1 = require("../entities/stock-status.entity");
 const system_language_service_1 = require("./system-language.service");
 const customer_group_service_1 = require("./customer-group.service");
-// Key form of a stock status name, kept in the legacy products.outOfStockStatus
-// column: "In Stock" -> "in_stock", "2-3 Days" -> "2_3_days".
-const stockStatusKey = (name) => name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "")
-    .slice(0, 30);
-exports.stockStatusKey = stockStatusKey;
-// Finds a stock status by id, name (any case) or key; null if none matches.
+const product_pricing_service_1 = require("./product-pricing.service");
+// Finds a stock status by id or name (any case); null if none matches.
 const findStockStatus = (manager, value) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c;
+    var _a, _b;
     const text = value.trim();
     if (!text)
         return null;
     const statuses = yield manager.getRepository(stock_status_entity_1.StockStatus).find();
-    return ((_c = (_b = (_a = statuses.find((s) => s.id === text)) !== null && _a !== void 0 ? _a : statuses.find((s) => s.name.trim().toLowerCase() === text.toLowerCase())) !== null && _b !== void 0 ? _b : statuses.find((s) => (0, exports.stockStatusKey)(s.name) === (0, exports.stockStatusKey)(text))) !== null && _c !== void 0 ? _c : null);
+    return ((_b = (_a = statuses.find((s) => s.id === text)) !== null && _a !== void 0 ? _a : statuses.find((s) => s.name.trim().toLowerCase() === text.toLowerCase())) !== null && _b !== void 0 ? _b : null);
 });
 exports.findStockStatus = findStockStatus;
 exports.PRODUCT_RELATIONS = [
@@ -102,7 +94,6 @@ const scalars = [
     "length",
     "width",
     "height",
-    "inStock",
     "isActive",
     "package",
     "minimumQuantity",
@@ -226,17 +217,45 @@ const deleteProductWithSeo = (id) => __awaiter(void 0, void 0, void 0, function*
         // Remove only transient cart references. Order items are deliberately
         // preserved so historical and pending orders remain intact.
         yield manager.getRepository("cart_items").delete({ productId: id });
-        // Remove other catalog/user-facing links to the unavailable product.
-        // Product data itself is retained so the product can be restored later.
         yield manager.getRepository("wishlist_items").delete({ productId: id });
-        yield manager.query(`DELETE FROM "product_related" WHERE "productId" = $1 OR "relatedProductId" = $1`, [id]);
-        yield manager.query(`DELETE FROM "product_categories" WHERE "productId" = $1`, [id]);
-        yield manager.query(`DELETE FROM "product_downloads" WHERE "productId" = $1`, [id]);
-        yield manager.query(`DELETE FROM "message_products" WHERE "productId" = $1`, [id]);
+        // Category, related-product, download and message links are kept so a
+        // restore brings them back. TypeORM joins hide soft-deleted products.
         yield productRepo.softRemove(product);
     }));
 });
 exports.deleteProductWithSeo = deleteProductWithSeo;
+// Restores a soft-deleted product as inactive, so it can be reviewed before it
+// goes live. The SEO URL was removed on delete and is regenerated from the title.
+const restoreProduct = (id) => __awaiter(void 0, void 0, void 0, function* () {
+    return data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+        const repo = manager.getRepository(product_entity_1.Product);
+        const product = yield repo.findOne({
+            where: { id },
+            withDeleted: true,
+            lock: { mode: "pessimistic_write" },
+        });
+        if (!product)
+            throw new api_error_1.ApiError(404, "Product not found");
+        if (!product.deletedAt)
+            throw new api_error_1.ApiError(409, "Product is not deleted");
+        const duplicate = yield repo
+            .createQueryBuilder("product")
+            .where("LOWER(TRIM(product.title)) = LOWER(TRIM(:title))", {
+            title: product.title,
+        })
+            .getOne();
+        if (duplicate)
+            throw new api_error_1.ApiError(409, "A product with this title already exists");
+        yield repo.update(id, { deletedAt: null, isActive: false });
+        const seoUrl = yield syncProductSeoUrl(manager, product);
+        const restored = yield repo.findOneOrFail({
+            where: { id },
+            relations: exports.PRODUCT_RELATIONS,
+        });
+        return Object.assign(Object.assign({}, (0, exports.productResponse)(restored)), { seoKeyword: seoUrl.keyword });
+    }));
+});
+exports.restoreProduct = restoreProduct;
 const cleanRichText = (value) => (0, sanitize_html_1.default)(value, {
     allowedTags: [
         "p",
@@ -376,11 +395,13 @@ const productResponse = (product, admin = false) => {
     var _a, _b, _c, _d, _e, _f, _g, _h;
     if (!product)
         return null;
-    const { categories = [], brand, relatedProducts = [], downloads = [] } = product, data = __rest(product, ["categories", "brand", "relatedProducts", "downloads"]);
+    const { categories = [], brand, relatedProducts = [], downloads = [], stockStatus } = product, data = __rest(product, ["categories", "brand", "relatedProducts", "downloads", "stockStatus"]);
     const orderedImages = [...(product.imageDetails || [])].sort((a, b) => Number(b.isMain) - Number(a.isMain) ||
         a.sortOrder - b.sortOrder ||
         a.id.localeCompare(b.id));
-    const result = Object.assign(Object.assign({}, data), { discountPrice: (_a = data.discountPrice) !== null && _a !== void 0 ? _a : data.price, tag: (_b = data.tag) !== null && _b !== void 0 ? _b : null, categoryIds: categories.map((c) => c.id), brandId: (_c = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _c !== void 0 ? _c : null, manufacturerId: (_d = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _d !== void 0 ? _d : null, boxQuantity: product.unitsPerCarton, relatedProductIds: relatedProducts.map((p) => p.id), downloadIds: downloads.map((d) => d.id), downloads: downloads.map((d) => (admin ? d : { id: d.id, name: d.name })) });
+    const result = Object.assign(Object.assign({}, data), { discountPrice: (_a = data.discountPrice) !== null && _a !== void 0 ? _a : data.price, tag: (_b = data.tag) !== null && _b !== void 0 ? _b : null, categoryIds: categories.map((c) => c.id), stockStatus: stockStatus
+            ? { id: stockStatus.id, name: stockStatus.name }
+            : null, brandId: (_c = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _c !== void 0 ? _c : null, manufacturerId: (_d = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _d !== void 0 ? _d : null, boxQuantity: product.unitsPerCarton, relatedProductIds: relatedProducts.map((p) => p.id), downloadIds: downloads.map((d) => d.id), downloads: downloads.map((d) => (admin ? d : { id: d.id, name: d.name })) });
     if (product.imageDetails) {
         result.imageDetails = orderedImages;
         result.images = orderedImages.map((i) => i.url);
@@ -493,8 +514,10 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
             if (duplicate)
                 throw new api_error_1.ApiError(409, "A product with this title already exists");
         }
-        if ((!id || dto.quantity !== undefined) && dto.inStock === undefined)
-            product.inStock = Number(product.quantity) > 0;
+        // inStock is derived from the retail quantity (always true when stock is
+        // not tracked); any client value is ignored.
+        if (!id || dto.quantity !== undefined || dto.subtractStock !== undefined)
+            product.inStock = (0, product_pricing_service_1.computeInStock)(product);
         for (const [key, kind] of [
             ["weightClass", "weight"],
             ["wholesaleWeightClass", "weight"],
@@ -506,13 +529,6 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
         if (dto.stockStatusId !== undefined) {
             product.stockStatus = (yield resolveIds(manager, stock_status_entity_1.StockStatus, [dto.stockStatusId], "stockStatusId"))[0];
             product.stockStatusId = product.stockStatus.id;
-        }
-        else if (dto.outOfStockStatus !== undefined) {
-            const status = yield (0, exports.findStockStatus)(manager, dto.outOfStockStatus);
-            if (!status)
-                throw new api_error_1.ApiError(400, `Unknown stock status "${dto.outOfStockStatus}". Add it in Localisation first.`);
-            product.stockStatus = status;
-            product.stockStatusId = status.id;
         }
         else if (!id && !product.stockStatusId) {
             const statusRepository = manager.getRepository(stock_status_entity_1.StockStatus);
@@ -526,10 +542,6 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
             }
             product.stockStatusId = product.stockStatus.id;
         }
-        // Keep the legacy key column in step with the stock status just set.
-        if (product.stockStatus)
-            product.outOfStockStatus =
-                (0, exports.stockStatusKey)(product.stockStatus.name) || "out_of_stock";
         if (dto.summary !== undefined)
             product.summary = (0, exports.cleanRichText)(dto.summary);
         if (dto.unitsPerCarton !== undefined)

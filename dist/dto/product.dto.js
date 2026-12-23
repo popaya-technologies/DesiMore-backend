@@ -517,12 +517,6 @@ __decorate([
 ], CreateProductDto.prototype, "wholesaleWeightClass", void 0);
 __decorate([
     (0, class_validator_1.ValidateIf)(optional),
-    (0, class_validator_1.IsString)(),
-    (0, class_validator_1.MaxLength)(255),
-    __metadata("design:type", String)
-], CreateProductDto.prototype, "outOfStockStatus", void 0);
-__decorate([
-    (0, class_validator_1.ValidateIf)(optional),
     (0, class_validator_1.IsUUID)(),
     __metadata("design:type", String)
 ], CreateProductDto.prototype, "stockStatusId", void 0);

@@ -33,22 +33,27 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.clearTokens = exports.setTokens = void 0;
+exports.clearTokens = exports.setTokens = exports.COOKIE_NAMES = void 0;
 const jwt_1 = require("./jwt");
 const dotenv = __importStar(require("dotenv"));
 dotenv.config();
-const setTokens = (res, userId, email, accountType = "user") => {
-    const accessToken = (0, jwt_1.generateAccessToken)({ userId, email, accountType });
-    const refreshToken = (0, jwt_1.generateRefreshToken)({ userId, email, accountType });
+// Separate cookies let a store and an admin session share one browser.
+exports.COOKIE_NAMES = {
+    store: { access: "accessToken", refresh: "refreshToken" },
+    admin: { access: "adminAccessToken", refresh: "adminRefreshToken" },
+};
+const setTokens = (res, userId, email, accountType = "user", scope = "store") => {
+    const accessToken = (0, jwt_1.generateAccessToken)({ userId, email, accountType, scope });
+    const refreshToken = (0, jwt_1.generateRefreshToken)({ userId, email, accountType, scope });
     // Set cookies
-    res.cookie("accessToken", accessToken, {
+    res.cookie(exports.COOKIE_NAMES[scope].access, accessToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "strict",
         // Align cookie lifetime with JWT expiry of 10 hours
         maxAge: 10 * 60 * 60 * 1000,
     });
-    res.cookie("refreshToken", refreshToken, {
+    res.cookie(exports.COOKIE_NAMES[scope].refresh, refreshToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "strict",
@@ -57,8 +62,8 @@ const setTokens = (res, userId, email, accountType = "user") => {
     return { accessToken, refreshToken };
 };
 exports.setTokens = setTokens;
-const clearTokens = (res) => {
-    res.clearCookie("accessToken");
-    res.clearCookie("refreshToken");
+const clearTokens = (res, scope = "store") => {
+    res.clearCookie(exports.COOKIE_NAMES[scope].access);
+    res.clearCookie(exports.COOKIE_NAMES[scope].refresh);
 };
 exports.clearTokens = clearTokens;

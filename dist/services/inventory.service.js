@@ -13,6 +13,7 @@ exports.releaseInventory = exports.reserveCartInventory = void 0;
 const product_entity_1 = require("../entities/product.entity");
 const product_option_entity_1 = require("../entities/product-option.entity");
 const cart_service_1 = require("./cart.service");
+const product_pricing_service_1 = require("./product-pricing.service");
 const api_error_1 = require("../utils/api-error");
 const reserveCartInventory = (manager, cart, pricing) => __awaiter(void 0, void 0, void 0, function* () {
     const { wholesale } = pricing;
@@ -48,7 +49,7 @@ const reserveCartInventory = (manager, cart, pricing) => __awaiter(void 0, void 
             }
             else {
                 product.quantity = String(Number(product.quantity) - item.quantity);
-                product.inStock = Number(product.quantity) > 0;
+                product.inStock = (0, product_pricing_service_1.computeInStock)(product);
             }
         }
         const optionValueIds = [];
@@ -94,7 +95,7 @@ const releaseInventory = (manager, reservations) => __awaiter(void 0, void 0, vo
                     product.wholesaleQuantity += row.quantity;
                 else {
                     product.quantity = String(Number(product.quantity) + row.quantity);
-                    product.inStock = Number(product.quantity) > 0;
+                    product.inStock = (0, product_pricing_service_1.computeInStock)(product);
                 }
             }
             for (const option of options)

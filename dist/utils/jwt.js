@@ -36,10 +36,13 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.verifyRefreshToken = exports.verifyAccessToken = exports.generateRefreshToken = exports.generateAccessToken = void 0;
+exports.verifyRefreshToken = exports.verifyAccessToken = exports.generateRefreshToken = exports.generateAccessToken = exports.getTokenScope = void 0;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const dotenv = __importStar(require("dotenv"));
 dotenv.config();
+// Tokens issued before scopes existed belong to the store login.
+const getTokenScope = (payload) => { var _a; return (_a = payload.scope) !== null && _a !== void 0 ? _a : "store"; };
+exports.getTokenScope = getTokenScope;
 const jwtOptions = {
     expiresIn: 10 * 60 * 60, // 10 hours in seconds
 };

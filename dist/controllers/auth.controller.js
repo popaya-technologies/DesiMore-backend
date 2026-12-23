@@ -410,6 +410,10 @@ exports.AuthController = {
                 return;
             }
             const decoded = (0, jwt_1.verifyRefreshToken)(refreshToken);
+            if ((0, jwt_1.getTokenScope)(decoded) !== "store") {
+                res.status(400).json({ message: "Invalid refresh token" });
+                return;
+            }
             if (decoded.accountType === "system-user") {
                 const systemUser = yield systemUserRepository.findOne({
                     where: { id: decoded.userId, isActive: true },

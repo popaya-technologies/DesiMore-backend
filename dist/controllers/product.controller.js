@@ -42,7 +42,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ProductController = exports.formatProductResponse = void 0;
+exports.ProductController = exports.PRODUCT_SORTS = exports.formatProductResponse = void 0;
 const data_source_1 = require("../data-source");
 const product_entity_1 = require("../entities/product.entity");
 const typeorm_1 = require("typeorm");
@@ -68,6 +68,98 @@ const splitIds = (val) => {
         .filter((s) => s && s.toLowerCase() !== "null" && s.toLowerCase() !== "undefined");
 };
 exports.formatProductResponse = product_service_1.productResponse;
+// Storefront product responses, with SEO keywords attached.
+const presentProducts = (_req, products) => (0, product_service_1.attachProductSeoKeywords)(products.map((product) => (0, exports.formatProductResponse)(product)));
+// Parses the optional inStock=true|false query filter.
+const parseInStockFilter = (value) => value === "true" ? true : value === "false" ? false : undefined;
+// Product list status filter. "delete" lists soft-deleted products and is
+// limited to the super admin by the route.
+const PRODUCT_STATUSES = ["active", "inactive", "delete"];
+// Applies the status to a query with alias "product". Without a status, live
+// products are returned whether or not they are active.
+const applyProductStatus = (query, status) => {
+    if (status === "delete")
+        query.withDeleted().andWhere("product.deletedAt IS NOT NULL");
+    else if (status)
+        query.andWhere("product.isActive = :isActive", {
+            isActive: status === "active",
+        });
+    return query;
+};
+// Storefront sort keys. "featured" (the default) is the admin sort order.
+exports.PRODUCT_SORTS = [
+    "featured",
+    "best_selling",
+    "title_asc",
+    "title_desc",
+    "price_asc",
+    "price_desc",
+    "date_desc",
+    "date_asc",
+];
+// Orders that do not count towards "best_selling".
+const UNSOLD_ORDER_STATUSES = ["cancelled", "refunded"];
+const parseProductSort = (value) => {
+    if (value === undefined || value === "")
+        return "featured";
+    return exports.PRODUCT_SORTS.includes(value)
+        ? value
+        : null;
+};
+// Orders an id query (alias "product") by the given sort, with id as the
+// final tie-breaker so pages stay stable.
+const applyProductSort = (query, sort) => {
+    switch (sort) {
+        case "best_selling":
+            query
+                .leftJoin((sales) => sales
+                .select('item."productId"', "productId")
+                .addSelect("SUM(item.quantity)", "sold")
+                .from("order_items", "item")
+                .innerJoin("orders", "ord", 'ord.id = item."orderId"')
+                .where("ord.status NOT IN (:...unsoldStatuses)")
+                .groupBy('item."productId"'), "sales", 'sales."productId" = product.id')
+                .setParameter("unsoldStatuses", UNSOLD_ORDER_STATUSES)
+                .addSelect("COALESCE(sales.sold, 0)", "sort_key")
+                .orderBy("sort_key", "DESC")
+                .addOrderBy("product.createdAt", "DESC");
+            break;
+        case "title_asc":
+        case "title_desc":
+            query
+                .addSelect("LOWER(product.title)", "sort_key")
+                .orderBy("sort_key", sort === "title_asc" ? "ASC" : "DESC");
+            break;
+        case "price_asc":
+        case "price_desc":
+            query
+                .addSelect("CAST(product.price AS DECIMAL(10, 2))", "sort_key")
+                .orderBy("sort_key", sort === "price_asc" ? "ASC" : "DESC");
+            break;
+        case "date_desc":
+        case "date_asc":
+            query.orderBy("product.createdAt", sort === "date_asc" ? "ASC" : "DESC");
+            break;
+        default:
+            query
+                .orderBy("product.sortOrder", "ASC")
+                .addOrderBy("product.createdAt", "DESC");
+    }
+    return query.addOrderBy("product.id", "ASC");
+};
+// Loads full products for ids, keeping the order of the ids.
+const loadProductsInOrder = (ids_1, relations_1, ...args_1) => __awaiter(void 0, [ids_1, relations_1, ...args_1], void 0, function* (ids, relations, withDeleted = false) {
+    if (!ids.length)
+        return [];
+    const rows = yield productRepository.find({
+        where: { id: (0, typeorm_1.In)(ids) },
+        relations,
+        withDeleted,
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return ids.map((id) => byId.get(id)).filter((row) => !!row);
+});
+const invalidSortMessage = `Invalid sort. Use one of: ${exports.PRODUCT_SORTS.join(", ")}`;
 exports.ProductController = {
     // Create Product (Admin only) or Users with access
     createProduct: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -145,15 +237,43 @@ exports.ProductController = {
     // Get All Products (Public)
     getProducts: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { category, search: q, active, page = "1", limit = "10", minPrice, maxPrice, sort, stockStatusId, outOfStockStatus, status, } = req.query;
+            const { category, search: q, active, status, page = "1", limit = "10", minPrice, maxPrice, sort, stockStatusId, inStock, } = req.query;
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
+            const sortBy = parseProductSort(sort);
+            if (!sortBy) {
+                res.status(400).json({ message: invalidSortMessage });
+                return;
+            }
+            if (status && !PRODUCT_STATUSES.includes(status)) {
+                res.status(400).json({
+                    message: `Invalid status. Use one of: ${PRODUCT_STATUSES.join(", ")}`,
+                });
+                return;
+            }
+            // "status" takes precedence over the older active=true filter.
+            const statusFilter = status ||
+                (active === "true" ? "active" : undefined);
             // 1. First get the product IDs that match our filters
-            const baseQuery = productRepository
+            const baseQuery = applyProductStatus(productRepository
                 .createQueryBuilder("product")
-                .select("product.id", "id");
-            const min = minPrice !== undefined ? parseFloat(minPrice) : undefined;
-            const max = maxPrice !== undefined ? parseFloat(maxPrice) : undefined;
+                .select("product.id", "id"), statusFilter);
+            const min = minPrice !== undefined && minPrice !== "" ? Number(minPrice) : undefined;
+            const max = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : undefined;
+            if (min !== undefined && (!Number.isFinite(min) || min < 0)) {
+                res.status(400).json({ message: "Invalid minPrice" });
+                return;
+            }
+            if (max !== undefined && (!Number.isFinite(max) || max < 0)) {
+                res.status(400).json({ message: "Invalid maxPrice" });
+                return;
+            }
+            if (min !== undefined && max !== undefined && min > max) {
+                res
+                    .status(400)
+                    .json({ message: "minPrice cannot be greater than maxPrice" });
+                return;
+            }
             if (category) {
                 baseQuery
                     .innerJoin("product.categories", "category")
@@ -162,14 +282,10 @@ exports.ProductController = {
             if (q && typeof q === "string" && q.trim()) {
                 baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%` });
             }
-            if (active === "true") {
-                baseQuery.andWhere("product.isActive = :isActive", {
-                    isActive: true,
-                });
-            }
-            // Stock status filter: an id, a name or a legacy key such as "in_stock".
-            const requestedStockStatus = [stockStatusId, outOfStockStatus, status]
-                .find((value) => typeof value === "string" && value.trim());
+            // Stock status filter: a stock status id or name.
+            const requestedStockStatus = typeof stockStatusId === "string" && stockStatusId.trim()
+                ? stockStatusId
+                : undefined;
             if (requestedStockStatus) {
                 const match = yield (0, product_service_1.findStockStatus)(data_source_1.AppDataSource.manager, requestedStockStatus);
                 if (match)
@@ -179,21 +295,33 @@ exports.ProductController = {
                 else
                     baseQuery.andWhere("1 = 0");
             }
-            if (!isNaN(min)) {
-                baseQuery.andWhere("product.price >= :minPrice", { minPrice: min });
+            const inStockFilter = parseInStockFilter(inStock);
+            if (inStock !== undefined && inStockFilter === undefined) {
+                res.status(400).json({ message: "inStock must be true or false" });
+                return;
             }
-            if (!isNaN(max)) {
-                baseQuery.andWhere("product.price <= :maxPrice", { maxPrice: max });
+            if (inStockFilter !== undefined)
+                baseQuery.andWhere("product.inStock = :inStock", {
+                    inStock: inStockFilter,
+                });
+            if (min !== undefined) {
+                baseQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) >= :minPrice", { minPrice: min });
             }
-            if (sort === "price_asc" || sort === "price_desc")
-                baseQuery.orderBy("product.price", sort === "price_asc" ? "ASC" : "DESC");
-            else
-                baseQuery
-                    .orderBy("product.sortOrder", "ASC")
-                    .addOrderBy("product.createdAt", "DESC");
-            baseQuery.addOrderBy("product.id", "ASC");
+            if (max !== undefined) {
+                baseQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice", { maxPrice: max });
+            }
+            // Highest price for the chosen status (ignores the price filter) so the
+            // frontend can size its price slider.
+            const maxPriceQuery = applyProductStatus(productRepository
+                .createQueryBuilder("product")
+                .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice"), statusFilter);
+            const highest = yield maxPriceQuery.getRawOne();
+            const maximumPrice = (highest === null || highest === void 0 ? void 0 : highest.maxPrice) == null ? null : Number(highest.maxPrice);
             const total = yield baseQuery.getCount();
-            const productIds = (yield baseQuery.clone().offset(skip).limit(take).getRawMany()).map((p) => p.id);
+            const productIds = (yield applyProductSort(baseQuery.clone(), sortBy)
+                .offset(skip)
+                .limit(take)
+                .getRawMany()).map((p) => p.id);
             // 2. If no products found, return empty array
             if (productIds.length === 0) {
                 res.status(200).json({
@@ -203,28 +331,15 @@ exports.ProductController = {
                         page: Math.max(parseInt(page, 10) || 1, 1),
                         limit: take,
                         totalPages: Math.ceil(total / take),
+                        maximumPrice,
                     },
                 });
                 return;
             }
-            // 3. Get complete product data with category IDs
-            const qb = productRepository
-                .createQueryBuilder("product")
-                .leftJoinAndSelect("product.categories", "category")
-                .leftJoinAndSelect("product.brand", "brand")
-                .where("product.id IN (:...productIds)", { productIds });
-            if (sort === "price_asc") {
-                qb.orderBy("product.price", "ASC");
-            }
-            else if (sort === "price_desc") {
-                qb.orderBy("product.price", "DESC");
-            }
-            else {
-                qb.orderBy("product.sortOrder", "ASC").addOrderBy("product.createdAt", "DESC");
-            }
-            const products = yield qb.getMany();
+            // 3. Get complete product data, in the sorted order of the ids
+            const products = yield loadProductsInOrder(productIds, ["categories", "brand", "stockStatus"], statusFilter === "delete");
             // 4. Transform response to include only categoryIds
-            const response = yield (0, product_service_1.attachProductSeoKeywords)(products.map((product) => (0, exports.formatProductResponse)(product)));
+            const response = yield presentProducts(req, products);
             res.status(200).json({
                 data: response,
                 meta: {
@@ -232,6 +347,7 @@ exports.ProductController = {
                     page: Math.max(parseInt(page, 10) || 1, 1),
                     limit: take,
                     totalPages: Math.ceil(total / take),
+                    maximumPrice,
                 },
             });
         }
@@ -253,7 +369,7 @@ exports.ProductController = {
             }
             res
                 .status(200)
-                .json((yield (0, product_service_1.attachProductSeoKeywords)([(0, exports.formatProductResponse)(product)]))[0]);
+                .json((yield presentProducts(req, [product]))[0]);
         }
         catch (error) {
             console.error(error);
@@ -281,13 +397,11 @@ exports.ProductController = {
                         id: (0, typeorm_1.In)(product.relatedProducts.map((p) => p.id)),
                         isActive: true,
                     },
-                    relations: ["categories", "brand"],
+                    relations: ["categories", "brand", "stockStatus"],
                     take: Math.min(Math.max(take || 10, 1), 100),
                 });
-                res.json(yield (0, product_service_1.attachProductSeoKeywords)(related
-                    .filter((p) => !p.dateAvailable ||
-                    p.dateAvailable <= new Date().toISOString().slice(0, 10))
-                    .map((p) => (0, product_service_1.productResponse)(p))));
+                res.json(yield presentProducts(req, related.filter((p) => !p.dateAvailable ||
+                    p.dateAvailable <= new Date().toISOString().slice(0, 10))));
                 return;
             }
             const categoryIds = (product.categories || []).map((c) => c.id);
@@ -296,6 +410,7 @@ exports.ProductController = {
                 .createQueryBuilder("product")
                 .leftJoinAndSelect("product.categories", "category")
                 .leftJoinAndSelect("product.brand", "brand")
+                .leftJoinAndSelect("product.stockStatus", "stockStatus")
                 .where("product.id != :id", { id })
                 .andWhere("product.isActive = :active", { active: true })
                 .andWhere(new typeorm_1.Brackets((qb) => {
@@ -314,7 +429,7 @@ exports.ProductController = {
             const related = yield qb.getMany();
             res
                 .status(200)
-                .json(yield (0, product_service_1.attachProductSeoKeywords)(related.map((p) => (0, exports.formatProductResponse)(p))));
+                .json(yield presentProducts(req, related));
         }
         catch (error) {
             console.error(error);
@@ -336,6 +451,7 @@ exports.ProductController = {
                 .createQueryBuilder("product")
                 .leftJoinAndSelect("product.categories", "category")
                 .leftJoinAndSelect("product.brand", "brand")
+                .leftJoinAndSelect("product.stockStatus", "stockStatus")
                 .where(new typeorm_1.Brackets((qb) => {
                 qb.where("product.title ILIKE :q", { q: `%${q}%` }).orWhere("product.model ILIKE :q", { q: `%${q}%` });
             }))
@@ -346,7 +462,7 @@ exports.ProductController = {
                 .take(take)
                 .getManyAndCount();
             res.status(200).json({
-                data: yield (0, product_service_1.attachProductSeoKeywords)(products.map((p) => (0, exports.formatProductResponse)(p))),
+                data: yield presentProducts(req, products),
                 meta: {
                     total,
                     page: Math.max(parseInt(page, 10) || 1, 1),
@@ -485,6 +601,66 @@ exports.ProductController = {
             (0, api_error_1.respondError)(res, error);
         }
     }),
+    // Restore a soft-deleted product (Super admin only)
+    restoreProduct: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        try {
+            res.status(200).json(yield (0, product_service_1.restoreProduct)(req.params.id));
+        }
+        catch (error) {
+            (0, api_error_1.respondError)(res, error);
+        }
+    }),
+    // List soft-deleted products, most recently deleted first (Super admin only)
+    getDeletedProducts: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        try {
+            const { search: q, page = "1", limit = "10" } = req.query;
+            const take = Math.max(parseInt(limit, 10) || 10, 1);
+            const currentPage = Math.max(parseInt(page, 10) || 1, 1);
+            const query = productRepository
+                .createQueryBuilder("product")
+                .withDeleted()
+                .leftJoinAndSelect("product.categories", "category")
+                .leftJoinAndSelect("product.brand", "brand")
+                .where("product.deletedAt IS NOT NULL");
+            if (typeof q === "string" && q.trim()) {
+                query.andWhere("(product.title ILIKE :q OR product.model ILIKE :q OR product.sku ILIKE :q)", { q: `%${q.trim()}%` });
+            }
+            const [products, total] = yield query
+                .orderBy("product.deletedAt", "DESC")
+                .addOrderBy("product.id", "ASC")
+                .skip((currentPage - 1) * take)
+                .take(take)
+                .getManyAndCount();
+            res.status(200).json({
+                data: products.map((product) => {
+                    var _a, _b;
+                    return ({
+                        id: product.id,
+                        title: product.title,
+                        model: product.model,
+                        sku: product.sku,
+                        price: product.price,
+                        quantity: product.quantity,
+                        mainImage: (_b = (_a = product.images) === null || _a === void 0 ? void 0 : _a[0]) !== null && _b !== void 0 ? _b : null,
+                        brand: product.brand
+                            ? { id: product.brand.id, name: product.brand.name }
+                            : null,
+                        categories: product.categories.map(({ id, name }) => ({ id, name })),
+                        deletedAt: product.deletedAt,
+                    });
+                }),
+                meta: {
+                    total,
+                    page: currentPage,
+                    limit: take,
+                    totalPages: Math.ceil(total / take),
+                },
+            });
+        }
+        catch (error) {
+            (0, api_error_1.respondError)(res, error);
+        }
+    }),
     getProductsByCategory: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { slug } = req.params;
@@ -510,7 +686,7 @@ exports.ProductController = {
                 skip,
                 order: { createdAt: "DESC" },
             });
-            const formattedProducts = yield (0, product_service_1.attachProductSeoKeywords)(products.map((product) => (0, exports.formatProductResponse)(product)));
+            const formattedProducts = yield presentProducts(req, products);
             res.status(200).json({
                 data: formattedProducts,
                 meta: {
@@ -529,7 +705,12 @@ exports.ProductController = {
     getProductsByCategoryId: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const { id } = req.params;
-            const { limit = "10", page = "1", minPrice, maxPrice } = req.query;
+            const { limit = "10", page = "1", minPrice, maxPrice, sort } = req.query;
+            const sortBy = parseProductSort(sort);
+            if (!sortBy) {
+                res.status(400).json({ message: invalidSortMessage });
+                return;
+            }
             const parsedLimit = parseInt(limit, 10);
             const take = Math.max(parsedLimit || 10, 1);
             // Pages start at 1; negative or invalid pages fall back to page 1.
@@ -562,17 +743,22 @@ exports.ProductController = {
                 res.status(404).json({ message: "Category not found" });
                 return;
             }
-            const priceFilter = parsedMinPrice !== undefined || parsedMaxPrice !== undefined
-                ? (0, typeorm_1.Raw)((alias) => {
-                    const conditions = [];
-                    if (parsedMinPrice !== undefined)
-                        conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) >= :minPrice`);
-                    if (parsedMaxPrice !== undefined)
-                        conditions.push(`CAST(${alias} AS DECIMAL(10, 2)) <= :maxPrice`);
-                    return conditions.join(" AND ");
-                }, Object.assign(Object.assign({}, (parsedMinPrice !== undefined && { minPrice: parsedMinPrice })), (parsedMaxPrice !== undefined && { maxPrice: parsedMaxPrice })))
-                : undefined;
-            const [{ maxPrice: categoryMaxPrice }, [products, total]] = yield Promise.all([
+            const idQuery = productRepository
+                .createQueryBuilder("product")
+                .select("product.id", "id")
+                .innerJoin("product.categories", "category", "category.id = :categoryId", {
+                categoryId: category.id,
+            })
+                .where("product.isActive = :isActive", { isActive: true });
+            if (parsedMinPrice !== undefined)
+                idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) >= :minPrice", {
+                    minPrice: parsedMinPrice,
+                });
+            if (parsedMaxPrice !== undefined)
+                idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice", {
+                    maxPrice: parsedMaxPrice,
+                });
+            const [{ maxPrice: categoryMaxPrice }, total, idRows] = yield Promise.all([
                 productRepository
                     .createQueryBuilder("product")
                     .innerJoin("product.categories", "category", "category.id = :categoryId", {
@@ -581,15 +767,14 @@ exports.ProductController = {
                     .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice")
                     .where("product.isActive = :isActive", { isActive: true })
                     .getRawOne(),
-                productRepository.findAndCount({
-                    where: Object.assign(Object.assign({ categories: { id: category.id } }, (priceFilter !== undefined && { price: priceFilter })), { isActive: true }),
-                    relations: product_service_1.PRODUCT_RELATIONS,
-                    take,
-                    skip,
-                    order: { createdAt: "DESC" },
-                }),
+                idQuery.getCount(),
+                applyProductSort(idQuery.clone(), sortBy)
+                    .offset(skip)
+                    .limit(take)
+                    .getRawMany(),
             ]);
-            const formattedProducts = yield (0, product_service_1.attachProductSeoKeywords)(products.map((product) => (0, exports.formatProductResponse)(product)));
+            const products = yield loadProductsInOrder(idRows.map((row) => row.id), product_service_1.PRODUCT_RELATIONS);
+            const formattedProducts = yield presentProducts(req, products);
             res.status(200).json({
                 data: formattedProducts,
                 meta: {

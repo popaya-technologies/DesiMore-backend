@@ -9,7 +9,8 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.selectionKey = exports.quoteProduct = exports.effectivePrice = exports.freight = exports.roundMoney = exports.pricingContextFor = exports.resolvePricingContext = exports.isWholesaler = void 0;
+exports.selectionKey = exports.quoteProduct = exports.effectivePrice = exports.freight = exports.roundMoney = exports.pricingContextFor = exports.resolvePricingContext = exports.loadStoreStockSettings = exports.computeInStock = exports.isWholesaler = void 0;
+const store_entity_1 = require("../entities/store.entity");
 const api_error_1 = require("../utils/api-error");
 const class_validator_1 = require("class-validator");
 const customer_group_service_1 = require("./customer-group.service");
@@ -20,6 +21,22 @@ const isWholesaler = (user) => {
         ((_a = user === null || user === void 0 ? void 0 : user.roles) === null || _a === void 0 ? void 0 : _a.some((r) => r.name === "wholesaler"));
 };
 exports.isWholesaler = isWholesaler;
+// A product whose stock is not tracked (subtractStock off) is always in stock.
+const computeInStock = (product) => product.subtractStock === false || Number(product.quantity) > 0;
+exports.computeInStock = computeInStock;
+// The main (first created) store's stock options.
+const loadStoreStockSettings = (manager) => __awaiter(void 0, void 0, void 0, function* () {
+    const [store] = yield manager.getRepository(store_entity_1.Store).find({
+        select: ["id", "displayStock", "stockCheckout"],
+        order: { createdAt: "ASC" },
+        take: 1,
+    });
+    return {
+        displayStock: (store === null || store === void 0 ? void 0 : store.displayStock) === true,
+        stockCheckout: (store === null || store === void 0 ? void 0 : store.stockCheckout) === true,
+    };
+});
+exports.loadStoreStockSettings = loadStoreStockSettings;
 // Uses the account's own group; an account without one falls back to the
 // default "Customer" / "Wholesaler" group for its channel.
 const resolvePricingContext = (manager, customerGroupId, wholesale) => __awaiter(void 0, void 0, void 0, function* () {
@@ -30,6 +47,8 @@ const resolvePricingContext = (manager, customerGroupId, wholesale) => __awaiter
         wholesaleGroupId: wholesale
             ? ownGroupId
             : yield (0, customer_group_service_1.findDefaultCustomerGroupId)("wholesaler", manager),
+        // Wholesale stock is always enforced.
+        allowOutOfStockCheckout: !wholesale && (yield (0, exports.loadStoreStockSettings)(manager)).stockCheckout,
     };
 });
 exports.resolvePricingContext = resolvePricingContext;
@@ -75,7 +94,7 @@ const effectivePrice = (product, quantity, wholesale = false, customerGroupId = 
     return price;
 };
 exports.effectivePrice = effectivePrice;
-const quoteProduct = (product, quantity, selected = [], wholesale = false, customerGroupId = null) => {
+const quoteProduct = (product, quantity, selected = [], wholesale = false, customerGroupId = null, allowOutOfStock = false) => {
     var _a, _b;
     const today = new Date().toISOString().slice(0, 10);
     if (!product || !product.isActive)
@@ -88,10 +107,11 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
     const minimum = (_a = (wholesale ? product.wholesaleMinimumQuantity : product.minimumQuantity)) !== null && _a !== void 0 ? _a : 1;
     if (!Number.isInteger(quantity) || quantity < minimum)
         throw new api_error_1.ApiError(400, "Minimum quantity is " + minimum);
-    if (!wholesale && !product.inStock)
+    if (!wholesale && !allowOutOfStock && !(0, exports.computeInStock)(product))
         throw new api_error_1.ApiError(400, "Product is out of stock");
     const available = Number(wholesale ? product.wholesaleQuantity : product.quantity);
-    if ((wholesale || product.subtractStock !== false) &&
+    if (!allowOutOfStock &&
+        (wholesale || product.subtractStock !== false) &&
         (!Number.isFinite(available) || quantity > available))
         throw new api_error_1.ApiError(400, "Insufficient " + (wholesale ? "wholesale " : "") + "stock");
     const options = product.options || [];
@@ -132,7 +152,7 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
             const value = option.values.find((v) => v.id === id);
             if (!value)
                 throw new api_error_1.ApiError(400, "Unknown option value");
-            if (value.subtractStock && quantity > value.quantity)
+            if (!allowOutOfStock && value.subtractStock && quantity > value.quantity)
                 throw new api_error_1.ApiError(400, "Insufficient option stock");
             priceDelta += (value.pricePrefix === "-" ? -1 : 1) * Number(value.price);
             pointsDelta +=
