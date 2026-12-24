@@ -50,10 +50,6 @@ export class UpdateReviewDto {
   @IsOptional()
   author?: string;
 
-  @IsUUID()
-  @IsOptional()
-  productId?: string;
-
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -94,4 +90,32 @@ export class SubmitProductReviewDto {
   @Min(1)
   @Max(5)
   rating!: number;
+
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
+}
+
+// Shopper editing their own review: author, product and date stay fixed.
+export class UpdateMyReviewDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  @IsOptional()
+  title?: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @IsOptional()
+  text?: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  @IsOptional()
+  rating?: number;
+
+  @IsBoolean()
+  @IsOptional()
+  isActive?: boolean;
 }

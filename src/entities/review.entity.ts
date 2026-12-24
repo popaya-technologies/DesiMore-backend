@@ -9,6 +9,7 @@ import {
 } from "typeorm";
 
 import { Product } from "./product.entity";
+import { User } from "./user.entity";
 
 @Entity("reviews")
 export class Review {
@@ -26,6 +27,15 @@ export class Review {
   })
   @JoinColumn({ name: "productId" })
   product!: Product;
+
+  // Who wrote the review (shopper or admin). NULL for reviews created before
+  // authorship was tracked; only admins can manage those.
+  @Column({ type: "uuid", nullable: true })
+  userId!: string | null;
+
+  @ManyToOne(() => User, { onDelete: "SET NULL", nullable: true })
+  @JoinColumn({ name: "userId" })
+  user!: User | null;
 
   @Column({ type: "text" })
   text!: string;

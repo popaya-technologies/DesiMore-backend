@@ -14,9 +14,16 @@ router.post(
   ReviewController.submitProductReview,
 );
 
+// A signed-in user's own reviews. Registered before /:id so "mine" is not
+// taken as a review id.
+router.get("/mine", authenticate, ReviewController.getMyReviews);
+router.put("/mine/:id", authenticate, ReviewController.updateMyReview);
+router.delete("/mine/:id", authenticate, ReviewController.deleteMyReview);
+
 router.post(
   "/",
   authenticate,
+  requireStaff,
   checkPermission("review", "create"),
   ReviewController.createReview,
 );
@@ -39,16 +46,20 @@ router.get(
   ReviewController.getReviewById,
 );
 
+// Admin: edits content of own/legacy reviews, toggles isActive on any.
 router.put(
   "/:id",
   authenticate,
+  requireStaff,
   checkPermission("review", "update"),
   ReviewController.updateReview,
 );
 
+// Admin: may delete any review.
 router.delete(
   "/:id",
   authenticate,
+  requireStaff,
   checkPermission("review", "delete"),
   ReviewController.deleteReview,
 );

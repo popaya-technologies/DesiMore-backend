@@ -2,6 +2,42 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-24
+
+### Added
+
+- Reviews record who wrote them in a new nullable `reviews.userId` column
+  (migration `AddReviewUserId1792972800000`, linked to `users` with `ON DELETE
+  SET NULL`). It is set on both shopper and admin creates and returned on every
+  review response. Existing reviews keep `userId: null`.
+- Shopper review management, for the signed-in user's own reviews only:
+  `GET /api/reviews/mine` (paginated, includes inactive reviews),
+  `PUT /api/reviews/mine/:id` (`title`, `text`, `rating`, `isActive`) and
+  `DELETE /api/reviews/mine/:id`. Another user's review returns 404.
+- `POST /api/reviews/product/:productId` accepts an optional `isActive`
+  (default `true`); there is no approval step.
+
+### Changed
+
+- `POST /api/reviews/product/:productId` returns the saved review in `data`
+  alongside `message`.
+- `PUT /api/reviews/:id` (admin): content fields (`author`, `title`, `text`,
+  `rating`, `dateAdded`) can be edited only on the admin's own reviews and on
+  reviews with no `userId`. On anyone else's review only `isActive` may change;
+  other fields return 403. `productId` can no longer be changed and is ignored.
+- `POST /api/reviews` (admin) returns 404 "Product not found" for an unknown
+  `productId` instead of a 500.
+- Admin review create, update and delete (`POST /api/reviews`,
+  `PUT /api/reviews/:id`, `DELETE /api/reviews/:id`) now require a staff
+  account; shopper roles are rejected with 403 even if granted review
+  permissions.
+
+### Known issues
+
+- Reviews created through `POST /api/reviews` by system users (staff accounts
+  in `system_users`) fail with a 500, because `reviews.userId` references
+  `users` only. Super admins (`su`) are not affected.
+
 ## 2026-12-23
 
 ### Added
@@ -93,7 +129,7 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
   (registration, admin-created customers, and admin edits). Wholesalers stay
   `wholesaler`. The admin form may still send `user_role: "user"`; it is saved
   as `customer`. Existing `user` rows are not converted.
-- `GET /api/auth/users?role=user` and `?role=customer` both return accounts
+- `GET /api/auth/users?role=user` and `?userRole=customer` both return accounts
   with either role.
 - **Breaking:** product discounts reference a customer group by id. Send
   `discounts[].customerGroupId` (a customer group id) instead of

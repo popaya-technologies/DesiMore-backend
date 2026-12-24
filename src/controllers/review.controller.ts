@@ -7,8 +7,13 @@ import { Product } from "../entities/product.entity";
 import {
   CreateReviewDto,
   SubmitProductReviewDto,
+  UpdateMyReviewDto,
   UpdateReviewDto,
 } from "../dto/review.dto";
+
+// Fields only the review's creator may change. Anyone else with admin review
+// access may only toggle isActive.
+const AUTHOR_ONLY_FIELDS = ["author", "title", "text", "rating", "dateAdded"] as const;
 
 const reviewRepository = AppDataSource.getRepository(Review);
 const productRepository = AppDataSource.getRepository(Product);
@@ -30,9 +35,18 @@ export class ReviewController {
         return;
       }
 
+      const productExists = await productRepository.exists({
+        where: { id: dto.productId },
+      });
+      if (!productExists) {
+        res.status(404).json({ message: "Product not found" });
+        return;
+      }
+
       const review = reviewRepository.create({
         author: dto.author.trim(),
         productId: dto.productId,
+        userId: req.user!.id,
         title: dto.title?.trim() || null,
         text: dto.text.trim(),
         rating: dto.rating,
@@ -102,17 +116,20 @@ export class ReviewController {
       const review = reviewRepository.create({
         author,
         productId,
+        userId: user.id,
         title: dto.title.trim(),
         text: dto.text.trim(),
         rating: dto.rating,
         dateAdded: new Date().toISOString().slice(0, 10),
-        // The user is authenticated, so their review is active immediately.
-        // Staff can still deactivate or reactivate it through the update endpoint.
-        isActive: true,
+        // No approval step: reviews are live unless the author hides them.
+        isActive: dto.isActive ?? true,
       });
 
-      await reviewRepository.save(review);
-      res.status(201).json({ message: "Your review was submitted successfully" });
+      const savedReview = await reviewRepository.save(review);
+      res.status(201).json({
+        message: "Your review was submitted successfully",
+        data: savedReview,
+      });
     } catch (error) {
       console.error("Submit product review error:", error);
       res.status(500).json({ message: "Failed to submit review" });
@@ -297,12 +314,22 @@ export class ReviewController {
         return;
       }
 
-      if (dto.author !== undefined) {
-        review.author = dto.author.trim();
+      // Admins edit the content of their own reviews and of legacy reviews
+      // with no recorded author; on anyone else's they may only toggle isActive.
+      const canEditContent =
+        review.userId === null || review.userId === req.user!.id;
+      if (
+        !canEditContent &&
+        AUTHOR_ONLY_FIELDS.some((field) => dto[field] !== undefined)
+      ) {
+        res.status(403).json({
+          message: "You can only change the status of reviews written by others",
+        });
+        return;
       }
 
-      if (dto.productId !== undefined) {
-        review.productId = dto.productId;
+      if (dto.author !== undefined) {
+        review.author = dto.author.trim();
       }
 
       if (dto.title !== undefined) {
@@ -335,6 +362,77 @@ export class ReviewController {
       res.status(500).json({
         message: "Failed to update review",
       });
+    }
+  }
+
+  static async getMyReviews(req: Request, res: Response): Promise<void> {
+    try {
+      const page = Math.max(Number(req.query.page) || 1, 1);
+      const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
+      const [reviews, total] = await reviewRepository.findAndCount({
+        where: { userId: req.user!.id },
+        relations: { product: true },
+        order: { createdAt: "DESC" },
+        skip: (page - 1) * limit,
+        take: limit,
+      });
+
+      res.json({
+        data: reviews,
+        meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      });
+    } catch (error) {
+      console.error("Get my reviews error:", error);
+      res.status(500).json({ message: "Failed to get your reviews" });
+    }
+  }
+
+  static async updateMyReview(req: Request, res: Response): Promise<void> {
+    try {
+      // 404 rather than 403 for other people's reviews, so ids are not probed.
+      const review = await reviewRepository.findOne({
+        where: { id: req.params.id, userId: req.user!.id },
+      });
+      if (!review) {
+        res.status(404).json({ message: "Review not found" });
+        return;
+      }
+
+      const dto = new UpdateMyReviewDto();
+      Object.assign(dto, req.body);
+      const errors = await validate(dto);
+      if (errors.length > 0) {
+        res.status(400).json({ errors });
+        return;
+      }
+
+      if (dto.title !== undefined) review.title = dto.title.trim();
+      if (dto.text !== undefined) review.text = dto.text.trim();
+      if (dto.rating !== undefined) review.rating = dto.rating;
+      if (dto.isActive !== undefined) review.isActive = dto.isActive;
+
+      res.json(await reviewRepository.save(review));
+    } catch (error) {
+      console.error("Update my review error:", error);
+      res.status(500).json({ message: "Failed to update review" });
+    }
+  }
+
+  static async deleteMyReview(req: Request, res: Response): Promise<void> {
+    try {
+      const review = await reviewRepository.findOne({
+        where: { id: req.params.id, userId: req.user!.id },
+      });
+      if (!review) {
+        res.status(404).json({ message: "Review not found" });
+        return;
+      }
+
+      await reviewRepository.remove(review);
+      res.json({ message: "Review deleted successfully" });
+    } catch (error) {
+      console.error("Delete my review error:", error);
+      res.status(500).json({ message: "Failed to delete review" });
     }
   }
 
