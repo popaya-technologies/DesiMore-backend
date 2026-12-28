@@ -76,6 +76,7 @@ export class UpdateReviewDto {
   isActive?: boolean;
 }
 
+// Shoppers cannot set isActive here or when editing; only an admin hides reviews.
 export class SubmitProductReviewDto {
   @IsString()
   @IsNotEmpty()
@@ -90,10 +91,6 @@ export class SubmitProductReviewDto {
   @Min(1)
   @Max(5)
   rating!: number;
-
-  @IsBoolean()
-  @IsOptional()
-  isActive?: boolean;
 }
 
 // Shopper editing their own review: author, product and date stay fixed.
@@ -114,8 +111,4 @@ export class UpdateMyReviewDto {
   @Max(5)
   @IsOptional()
   rating?: number;
-
-  @IsBoolean()
-  @IsOptional()
-  isActive?: boolean;
 }

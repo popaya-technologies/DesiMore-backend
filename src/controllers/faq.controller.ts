@@ -57,6 +57,10 @@ export const FaqController = {
 
       const query = faqRepository.createQueryBuilder("faq");
 
+      if (!req.adminView) {
+        query.andWhere("faq.isActive = true");
+      }
+
       if (search && String(search).trim()) {
         query.andWhere("faq.title ILIKE :search", {
           search: `%${String(search).trim()}%`,
@@ -105,7 +109,7 @@ export const FaqController = {
         },
       });
 
-      if (!faq) {
+      if (!faq || (!faq.isActive && !req.adminView)) {
         res.status(404).json({
           message: "FAQ not found",
         });

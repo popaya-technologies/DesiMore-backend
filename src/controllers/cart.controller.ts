@@ -14,6 +14,7 @@ import {
   cartSummary,
 } from "../services/cart.service";
 import { pricingContextFor } from "../services/product-pricing.service";
+import { cartForShopper } from "../services/product-visibility.service";
 const cartType = (value: any) => {
   if (value === undefined || value === CartType.REGULAR)
     return CartType.REGULAR;
@@ -33,15 +34,14 @@ const validated = async <T extends object>(type: new () => T, body: any) => {
 const add = (buyNow: boolean) => async (req: Request, res: Response) => {
   try {
     const dto = await validated(AddToCartDto, req.body);
-    res.json(
-      await addCartItem(
-        req.user,
-        dto.productId,
-        dto.quantity,
-        dto.selectedOptions,
-        buyNow,
-      ),
+    const cart = await addCartItem(
+      req.user,
+      dto.productId,
+      dto.quantity,
+      dto.selectedOptions,
+      buyNow,
     );
+    res.json(await cartForShopper(req.user, cart));
   } catch (error) {
     respondError(res, error);
   }
@@ -78,7 +78,7 @@ const mutate =
         await manager.getRepository(Cart).save(cart);
         return cartSummary(cart);
       });
-      res.json(result);
+      res.json(await cartForShopper(req.user, result));
     } catch (error) {
       respondError(res, error);
     }
@@ -105,7 +105,7 @@ export const CartController = {
         await manager.getRepository(Cart).save(cart);
         return { ...cartSummary(cart), validationErrors };
       });
-      res.json(result);
+      res.json(await cartForShopper(req.user, result));
     } catch (error) {
       respondError(res, error);
     }

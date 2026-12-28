@@ -23,6 +23,7 @@ import {
   attachProductSeoKeywords,
   findStockStatus,
 } from "../services/product.service";
+import { productsForShopper } from "../services/product-visibility.service";
 import { respondError } from "../utils/api-error";
 import { OPTION_TYPES } from "../dto/product.dto";
 import { CustomerGroup } from "../entities/customer-group.entity";
@@ -46,13 +47,13 @@ const splitIds = (val: any): string[] => {
     );
 };
 
-export const formatProductResponse = productResponse;
-
-// Storefront product responses, with SEO keywords attached.
-const presentProducts = (_req: Request, products: Product[]) =>
-  attachProductSeoKeywords(
-    products.map((product) => formatProductResponse(product)),
+// Product responses with SEO keywords, limited to what the caller may see.
+export const presentProducts = async (req: Request, products: Product[]) => {
+  const responses = products.map((product) => productResponse(product));
+  return attachProductSeoKeywords(
+    req.adminView ? responses : await productsForShopper(req.user, responses),
   );
+};
 
 // Parses the optional inStock=true|false query filter.
 const parseInStockFilter = (value: unknown) =>
@@ -279,10 +280,15 @@ export const ProductController = {
         });
         return;
       }
-      // "status" takes precedence over the older active=true filter.
+      // Shoppers always get active products. In the admin panel "status" takes
+      // precedence over the older active=true filter.
       const statusFilter =
-        (status as ProductStatus) ||
-        (active === "true" ? "active" : undefined);
+        status === "delete"
+          ? "delete"
+          : !req.adminView
+            ? "active"
+            : (status as ProductStatus) ||
+              (active === "true" ? "active" : undefined);
 
       // 1. First get the product IDs that match our filters
       const baseQuery = applyProductStatus(
@@ -433,7 +439,7 @@ export const ProductController = {
         relations: PRODUCT_RELATIONS,
       });
 
-      if (!product) {
+      if (!product || (!product.isActive && !req.adminView)) {
         res.status(404).json({ message: "Product not found" });
         return;
       }
@@ -461,7 +467,7 @@ export const ProductController = {
         relations: PRODUCT_RELATIONS,
       });
 
-      if (!product) {
+      if (!product || (!product.isActive && !req.adminView)) {
         res.status(404).json({ message: "Product not found" });
         return;
       }

@@ -347,10 +347,11 @@ export const CategoryController = {
   },
 
   // Get all category names with ids (public)
-  getCategoryNames: async (_req: Request, res: Response) => {
+  getCategoryNames: async (req: Request, res: Response) => {
     try {
       const categories = await categoryRepository.find({
         select: ["id", "name"],
+        where: req.adminView ? {} : { isActive: true },
         order: { name: "ASC" },
       });
       res.status(200).json(categories);
@@ -360,15 +361,15 @@ export const CategoryController = {
     }
   },
 
-  // Get Single Category with Products (Public)
+  // Get Single Category (Public). Its products come from the product routes.
   getCategoryBySlug: async (req: Request, res: Response) => {
     try {
       const category = await categoryRepository.findOne({
         where: { slug: req.params.slug },
-        relations: ["products", "parentCategory"],
+        relations: ["parentCategory"],
       });
 
-      if (!category) {
+      if (!category || (!category.isActive && !req.adminView)) {
         res.status(404).json({ message: "Category not found" });
         return;
       }
@@ -384,10 +385,10 @@ export const CategoryController = {
     try {
       const category = await categoryRepository.findOne({
         where: { id: req.params.id },
-        relations: ["products", "parentCategory"],
+        relations: ["parentCategory"],
       });
 
-      if (!category) {
+      if (!category || (!category.isActive && !req.adminView)) {
         res.status(404).json({ message: "Category not found" });
         return;
       }

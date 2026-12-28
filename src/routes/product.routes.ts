@@ -2,6 +2,7 @@
 import { NextFunction, Request, Response, Router } from "express";
 import { ProductController } from "../controllers/product.controller";
 import { authenticate } from "../middlewares/auth.middleware";
+import { adminOrStore } from "../middlewares/admin-or-store.middleware";
 import {
   checkPermission,
   checkAnyPermission,
@@ -19,11 +20,11 @@ router.param("id", (_req, res, next, id) => {
   next();
 });
 
+const view = adminOrStore("product");
+
 // The product list is public, except for deleted products.
-const onlyForDeleted =
-  (middleware: typeof requireSuperAdmin | typeof authenticate) =>
-  (req: Request, res: Response, next: NextFunction) =>
-    req.query.status === "delete" ? middleware(req, res, next) : next();
+const superAdminForDeleted = (req: Request, res: Response, next: NextFunction) =>
+  req.query.status === "delete" ? requireSuperAdmin(req, res, next) : next();
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -60,11 +61,11 @@ router.get(
 );
 router.get(
   "/",
-  onlyForDeleted(authenticate),
-  onlyForDeleted(requireSuperAdmin),
+  view,
+  superAdminForDeleted,
   ProductController.getProducts,
 );
-router.get("/search", ProductController.searchProducts);
+router.get("/search", view, ProductController.searchProducts);
 router.get(
   "/deleted",
   authenticate,
@@ -73,12 +74,13 @@ router.get(
 );
 router.get(
   "/categories/:slug/products",
+  view,
   ProductController.getProductsByCategory,
 );
 // router.get("/categories", ProductController.getProductsByCategoryIds);
-router.get("/categories/id/:id", ProductController.getProductsByCategoryId);
-router.get("/:id/related", ProductController.getRelatedProducts);
-router.get("/:id", ProductController.getProductById);
+router.get("/categories/id/:id", view, ProductController.getProductsByCategoryId);
+router.get("/:id/related", view, ProductController.getRelatedProducts);
+router.get("/:id", view, ProductController.getProductById);
 
 router.patch(
   "/:id",

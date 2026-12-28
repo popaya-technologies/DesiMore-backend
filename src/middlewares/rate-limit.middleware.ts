@@ -1,7 +1,8 @@
 import { Request } from "express";
-import rateLimit from "express-rate-limit";
+import { rateLimit } from "express-rate-limit";
 import { AppDataSource } from "../data-source";
 import { User } from "../entities/user.entity";
+import { isShopper } from "./rbac.middleware";
 
 // Limits are per account, not per IP: the storefront and admin panel proxy API
 // calls, so many people can share one address. Counts are kept in memory.
@@ -43,4 +44,16 @@ export const passwordResetRequestLimiter = rateLimit({
   skip: (req) => !readEmail(req),
   keyGenerator: (req) => readEmail(req).slice(0, 255),
   message: { message: "Too many reset requests. Please try again in an hour." },
+});
+
+// Use after authenticate. Staff are not limited, and rejected files do not count.
+export const shopperUploadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  skipFailedRequests: true,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: (req) => !isShopper(req.user),
+  keyGenerator: (req) => req.user.id,
+  message: { message: "Too many uploads. Please try again in an hour." },
 });

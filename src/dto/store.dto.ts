@@ -10,6 +10,7 @@ import {
   MaxLength,
   Min,
   IsUUID,
+  ValidateIf,
 } from "class-validator";
 
 export class CreateStoreDto {
@@ -239,8 +240,9 @@ export class UpdateStoreDto {
   @IsOptional()
   language?: string;
 
+  // May be left out, but not cleared: every store has a language.
+  @ValidateIf((_, value) => value !== undefined)
   @IsUUID()
-  @IsOptional()
   languageId?: string;
 
   @IsString()

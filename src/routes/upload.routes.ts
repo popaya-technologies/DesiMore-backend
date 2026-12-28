@@ -4,6 +4,7 @@ import path from "path";
 import { promises as fs } from "fs";
 import { randomUUID } from "crypto";
 import { authenticate } from "../middlewares/auth.middleware";
+import { shopperUploadLimiter } from "../middlewares/rate-limit.middleware";
 import { checkPermission, requireStaff } from "../middlewares/rbac.middleware";
 import { UploadManagementController } from "../controllers/upload-management.controller";
 import { ensureUploadDir, UPLOAD_DIR } from "../utils/upload-config";
@@ -103,6 +104,7 @@ router.delete("/bulk", authenticate, checkPermission("upload", "delete"), Upload
 router.post(
   "/image",
   authenticate,
+  shopperUploadLimiter,
   upload.fields([
     { name: "file", maxCount: 1 },
     { name: "image", maxCount: 1 },

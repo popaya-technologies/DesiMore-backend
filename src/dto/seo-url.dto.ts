@@ -5,6 +5,7 @@ import {
   Matches,
   MaxLength,
   IsUUID,
+  ValidateIf,
 } from "class-validator";
 
 const SEO_KEYWORD_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -74,7 +75,8 @@ export class UpdateSeoUrlDto {
   @MaxLength(255)
   language?: string;
 
+  // May be left out, but not cleared: every SEO URL has a language.
+  @ValidateIf((_, value) => value !== undefined)
   @IsUUID()
-  @IsOptional()
   languageId?: string;
 }

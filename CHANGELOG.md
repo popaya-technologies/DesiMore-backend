@@ -14,12 +14,35 @@ logins fail without it. Everyone has to log in again once.
 - Login is blocked for 15 minutes after 5 failed attempts on an account, counted
   across store and admin login (429). Counts are kept in memory (new
   `express-rate-limit` dependency).
+- Shoppers can upload at most 20 images per hour with `POST /api/uploads/image`
+  (429 after that). Rejected files do not count and staff are not limited.
 - A password reset code stops working after 5 wrong guesses, and at most 5 codes
   per hour can be requested for an email (429).
 - `POST /api/uploads/image` and `/api/uploads/images` accept AVIF images.
 
 ### Changed
 
+- Product, category, parent category and FAQ read routes return inactive items
+  only to the admin panel: `X-Client: admin` with a valid admin login and read
+  permission. That header without a valid admin login now returns 401. Everyone
+  else, including an admin browsing the store, gets active items only:
+  - `GET /api/products` ignores `active` and `status`, except `status=delete`,
+    which is still super admin only.
+  - `GET /api/products/:id`, `/api/products/:id/related`, `/api/categories/:id`
+    and `/api/faqs/:id` return 404 for an inactive item, and an inactive product
+    cannot be added to a wishlist.
+  - `GET /api/categories/names`, `/api/parent-categories/:id` and
+    `/api/parent-categories/:id/categories` leave out inactive categories.
+- `wholesale*` fields are returned only to wholesalers and the admin panel. They
+  are left out of products, message products, wishlists, own reviews and carts,
+  including the cart's wholesale totals and `wholesaleSummary`.
+- Product `discounts` contain only the viewer's own customer group (guests: the
+  default `Customer` group). The admin panel gets all of them.
+- `GET /api/categories/:id` no longer includes `products`.
+- Only an admin can hide or show a review. `isActive` is ignored on
+  `POST /api/reviews/product/:productId` and `PUT /api/reviews/mine/:id`, and a
+  hidden review stays hidden when its author edits it. This replaces the
+  2026-12-24 behaviour.
 - GIF uploads are no longer accepted, for admins or for customer product "file"
   options. They return 400 "Invalid file type. Only images are allowed." GIFs
   uploaded earlier are kept and still served.
@@ -40,6 +63,10 @@ logins fail without it. Everyone has to log in again once.
 
 ### Fixed
 
+- Parent category create and update accept only `name`, `description` and
+  `image`. A sent `id` could overwrite another parent category.
+- Sending `null` for a zone's `countryId`, or for the `languageId` of a store or
+  SEO URL, returns 400 when updating.
 - Logout always clears the cookies, ends only the current session, and takes
   effect immediately for access tokens too.
 - `POST /api/auth/login` without a body returns 401 instead of 500.

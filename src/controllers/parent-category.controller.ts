@@ -12,11 +12,19 @@ import { ILike } from "typeorm";
 const parentCategoryRepository = AppDataSource.getRepository(ParentCategory);
 const categoryRepository = AppDataSource.getRepository(Category);
 
+// The only fields a request may set; anything else, such as an id, is ignored.
+const readFields = (body: any) => {
+  const fields: Pick<UpdateParentCategoryDto, "name" | "description" | "image"> = {};
+  for (const key of ["name", "description", "image"] as const)
+    if (body?.[key] !== undefined) fields[key] = body[key];
+  return fields;
+};
+
 export const ParentCategoryController = {
   createParentCategory: async (req: Request, res: Response) => {
     try {
       const dto = new CreateParentCategoryDto();
-      Object.assign(dto, req.body);
+      Object.assign(dto, readFields(req.body));
 
       const errors = await validate(dto);
       if (errors.length > 0) {
@@ -70,6 +78,11 @@ export const ParentCategoryController = {
         return;
       }
 
+      if (!req.adminView)
+        parentCategory.categories = parentCategory.categories.filter(
+          (category) => category.isActive,
+        );
+
       res.status(200).json(parentCategory);
     } catch (error) {
       console.error(error);
@@ -88,7 +101,7 @@ export const ParentCategoryController = {
         return;
       }
 
-      const categories = await categoryRepository
+      const query = categoryRepository
         .createQueryBuilder("category")
         .innerJoin("category.products", "product")
         .leftJoinAndSelect("category.parentCategory", "parentCategory")
@@ -97,8 +110,9 @@ export const ParentCategoryController = {
         })
         .distinct(true)
         .orderBy("category.displayOrder", "ASC")
-        .addOrderBy("category.name", "ASC")
-        .getMany();
+        .addOrderBy("category.name", "ASC");
+      if (!req.adminView) query.andWhere("category.isActive = true");
+      const categories = await query.getMany();
 
       res.status(200).json({
         parentCategory,
@@ -162,7 +176,7 @@ export const ParentCategoryController = {
       }
 
       const dto = new UpdateParentCategoryDto();
-      Object.assign(dto, req.body);
+      Object.assign(dto, readFields(req.body));
 
       const errors = await validate(dto);
       if (errors.length > 0) {

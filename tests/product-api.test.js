@@ -42,10 +42,11 @@ const { StockStatus } = require("../src/entities/stock-status.entity");
 const {
   ExpandProductForm1790035200000,
 } = require("../src/migrations/1790035200000-ExpandProductForm");
-const { storeCookie } = require("./helpers/session");
+const { storeCookie, adminPanelCookie } = require("./helpers/session");
 const app = require("../src/app").default;
 let api,
   adminCookie,
+  adminPanelLogin,
   customerCookie,
   wholesaleCookie,
   customer2Cookie,
@@ -210,7 +211,9 @@ before(async () => {
     await db.getRepository(User).save(u);
     return { entity: u, cookie: await storeCookie(u) };
   }
-  adminCookie = (await user("su", 1)).cookie;
+  const superAdmin = await user("su", 1);
+  adminCookie = superAdmin.cookie;
+  adminPanelLogin = await adminPanelCookie(superAdmin.entity);
   const shopper = await user("user", 2);
   customerCookie = shopper.cookie;
   const shopperRole = await db.getRepository(Role).save({ name: "customer" });
@@ -802,7 +805,7 @@ test("a deleted product is hidden everywhere and restores with its links", async
   assert.equal(inCategory.status, 200);
   assert.ok(!inCategory.body.data.some((p) => p.id === product.id));
   const categoryDetail = await call("get", "/api/categories/" + category.id, null);
-  assert.ok(!categoryDetail.body.products.some((p) => p.id === product.id));
+  assert.equal(categoryDetail.body.products, undefined);
 
   const deleted = await call(
     "get",
@@ -845,18 +848,20 @@ test("the product list filters by active, inactive and delete status", async () 
       `/api/products?search=${encodeURIComponent(tag)}&sort=title_asc${query}`,
       cookie,
     );
+  const adminList = (query) =>
+    list(query, adminPanelLogin).set("X-Client", "admin");
   const ids = (res) => {
     assert.equal(res.status, 200, JSON.stringify(res.body));
     assert.equal(res.body.meta.total, res.body.data.length);
     return res.body.data.map((p) => p.id);
   };
 
-  assert.deepEqual(ids(await list("", null)), [active.id, inactive.id]);
-  assert.deepEqual(ids(await list("&status=", null)), [active.id, inactive.id]);
-  assert.deepEqual(ids(await list("&active=true", null)), [active.id]);
-  assert.deepEqual(ids(await list("&status=active", null)), [active.id]);
-  assert.deepEqual(ids(await list("&status=inactive", null)), [inactive.id]);
-  assert.deepEqual(ids(await list("&status=inactive&active=true", null)), [
+  assert.deepEqual(ids(await adminList("")), [active.id, inactive.id]);
+  assert.deepEqual(ids(await adminList("&status=")), [active.id, inactive.id]);
+  assert.deepEqual(ids(await adminList("&active=true")), [active.id]);
+  assert.deepEqual(ids(await adminList("&status=active")), [active.id]);
+  assert.deepEqual(ids(await adminList("&status=inactive")), [inactive.id]);
+  assert.deepEqual(ids(await adminList("&status=inactive&active=true")), [
     inactive.id,
   ]);
 
@@ -877,7 +882,7 @@ test("the product list filters by active, inactive and delete status", async () 
   // Restored products move from the deleted list to the inactive list.
   await call("patch", `/api/products/${removed.id}/restore`);
   assert.deepEqual(ids(await list("&status=delete")), []);
-  assert.deepEqual(ids(await list("&status=inactive")), [
+  assert.deepEqual(ids(await adminList("&status=inactive")), [
     inactive.id,
     removed.id,
   ]);

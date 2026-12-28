@@ -8,7 +8,7 @@ import {
   SetProductsDto,
   UpsertMessageDto,
 } from "../dto/message.dto";
-import { formatProductResponse } from "./product.controller";
+import { presentProducts } from "./product.controller";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 
@@ -189,7 +189,7 @@ export const MessageController = {
       });
 
       res.status(200).json({
-        data: products.map((product) => formatProductResponse(product)),
+        data: await presentProducts(req, products),
         meta: {
           total,
           page: currentPage,

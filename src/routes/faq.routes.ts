@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { FaqController } from "../controllers/faq.controller";
 import { authenticate } from "../middlewares/auth.middleware";
+import { adminOrStore } from "../middlewares/admin-or-store.middleware";
 import { checkPermission } from "../middlewares/rbac.middleware";
 
 const router = Router();
@@ -12,9 +13,9 @@ router.post(
   FaqController.createFaq,
 );
 
-router.get("/", FaqController.getFaqs);
+router.get("/", adminOrStore("faq"), FaqController.getFaqs);
 
-router.get("/:id", FaqController.getFaqById);
+router.get("/:id", adminOrStore("faq"), FaqController.getFaqById);
 
 router.put(
   "/:id",

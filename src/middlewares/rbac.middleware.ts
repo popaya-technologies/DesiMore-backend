@@ -5,15 +5,15 @@ import { RBACService } from "../services/rbac.service";
 // their own orders), so staff-only routes must also reject them explicitly.
 const SHOPPER_ROLES = new Set(["user", "customer", "wholesaler"]);
 
+export const isShopper = (user: any) =>
+  user.accountType !== "system-user" && SHOPPER_ROLES.has(String(user.userRole));
+
 export const requireStaff = (req: Request, res: Response, next: NextFunction) => {
   if (!req.user) {
     res.status(401).json({ message: "Unauthorized" });
     return;
   }
-  if (
-    req.user.accountType !== "system-user" &&
-    SHOPPER_ROLES.has(String(req.user.userRole))
-  ) {
+  if (isShopper(req.user)) {
     res.status(403).json({ message: "Forbidden" });
     return;
   }

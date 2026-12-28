@@ -1,5 +1,9 @@
 import { Request, Response } from "express";
 import { addCartItem } from "../services/cart.service";
+import {
+  cartForShopper,
+  wishlistForShopper,
+} from "../services/product-visibility.service";
 import { respondError, ApiError } from "../utils/api-error";
 import { AddToCartDto } from "../dto/cart.dto";
 import { AppDataSource } from "../data-source";
@@ -30,7 +34,7 @@ export const WishlistController = {
         await wishlistRepository.save(wishlist);
       }
 
-      res.status(200).json(wishlist);
+      res.status(200).json(await wishlistForShopper(req.user, wishlist));
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -68,7 +72,7 @@ export const WishlistController = {
 
       // Check product exists
       const product = await productRepository.findOne({
-        where: { id: dto.productId },
+        where: { id: dto.productId, isActive: true },
       });
       if (!product) {
         res.status(404).json({ message: "Product not found" });
@@ -78,7 +82,7 @@ export const WishlistController = {
       // Prevent duplicates
       const exists = wishlist.items?.some((i) => i.productId === dto.productId);
       if (exists) {
-        res.status(200).json(wishlist);
+        res.status(200).json(await wishlistForShopper(req.user, wishlist));
         return;
       }
 
@@ -95,7 +99,7 @@ export const WishlistController = {
         relations: ["items", "items.product"],
       });
 
-      res.status(200).json(updated);
+      res.status(200).json(await wishlistForShopper(req.user, updated));
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -131,7 +135,7 @@ export const WishlistController = {
         relations: ["items", "items.product"],
       });
 
-      res.status(200).json(updated);
+      res.status(200).json(await wishlistForShopper(req.user, updated));
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -160,7 +164,7 @@ export const WishlistController = {
         relations: ["items", "items.product"],
       });
 
-      res.status(200).json(updated);
+      res.status(200).json(await wishlistForShopper(req.user, updated));
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -218,7 +222,10 @@ export const WishlistController = {
         relations: ["items", "items.product"],
       });
 
-      res.status(200).json({ cart: updatedCart, wishlist: updatedWishlist });
+      res.status(200).json({
+        cart: await cartForShopper(req.user, updatedCart),
+        wishlist: await wishlistForShopper(req.user, updatedWishlist),
+      });
     } catch (error) {
       respondError(res, error);
     }

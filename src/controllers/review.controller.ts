@@ -4,6 +4,7 @@ import { Brackets } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { Review } from "../entities/review.entity";
 import { Product } from "../entities/product.entity";
+import { rowsForShopper } from "../services/product-visibility.service";
 import {
   CreateReviewDto,
   SubmitProductReviewDto,
@@ -121,8 +122,8 @@ export class ReviewController {
         text: dto.text.trim(),
         rating: dto.rating,
         dateAdded: new Date().toISOString().slice(0, 10),
-        // No approval step: reviews are live unless the author hides them.
-        isActive: dto.isActive ?? true,
+        // No approval step: reviews are live until an admin hides them.
+        isActive: true,
       });
 
       const savedReview = await reviewRepository.save(review);
@@ -378,7 +379,7 @@ export class ReviewController {
       });
 
       res.json({
-        data: reviews,
+        data: await rowsForShopper(req.user, reviews),
         meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
       });
     } catch (error) {
@@ -409,7 +410,7 @@ export class ReviewController {
       if (dto.title !== undefined) review.title = dto.title.trim();
       if (dto.text !== undefined) review.text = dto.text.trim();
       if (dto.rating !== undefined) review.rating = dto.rating;
-      if (dto.isActive !== undefined) review.isActive = dto.isActive;
+      // isActive is left alone, so a review hidden by an admin stays hidden.
 
       res.json(await reviewRepository.save(review));
     } catch (error) {

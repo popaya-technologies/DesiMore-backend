@@ -2,6 +2,7 @@
 import { Router } from "express";
 import { CategoryController } from "../controllers/category.controller";
 import { authenticate } from "../middlewares/auth.middleware";
+import { adminOrStore } from "../middlewares/admin-or-store.middleware";
 import { checkPermission } from "../middlewares/rbac.middleware";
 import multer from "multer";
 
@@ -21,7 +22,7 @@ router.post(
 router.get("/", CategoryController.getCategories);
 router.get("/search", CategoryController.searchCategories);
 router.get("/all", authenticate, checkPermission("category", "read"), CategoryController.getAllCategoriesAdmin);
-router.get("/names", CategoryController.getCategoryNames);
+router.get("/names", adminOrStore("category"), CategoryController.getCategoryNames);
 
 // Batch import categories via XLSX/CSV, parentCategoryId provided separately (query or body)
 router.post(
@@ -32,8 +33,8 @@ router.post(
   CategoryController.importCategories
 );
 
-router.get("/:id", CategoryController.getCategoryById);
-router.get("/:slug", CategoryController.getCategoryBySlug);
+router.get("/:id", adminOrStore("category"), CategoryController.getCategoryById);
+router.get("/:slug", adminOrStore("category"), CategoryController.getCategoryBySlug);
 
 router.put(
   "/:id",

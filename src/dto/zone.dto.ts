@@ -6,6 +6,7 @@ import {
   IsUUID,
   Matches,
   MaxLength,
+  ValidateIf,
 } from "class-validator";
 
 // An empty string clears the code; otherwise letters, numbers and dashes only (e.g. "CA", "MH", "AU-NSW").
@@ -32,8 +33,9 @@ export class CreateZoneDto {
 }
 
 export class UpdateZoneDto {
+  // May be left out, but not cleared: every zone belongs to a country.
+  @ValidateIf((_, value) => value !== undefined)
   @IsUUID("all", { message: "Please select a country" })
-  @IsOptional()
   countryId?: string;
 
   @IsString()

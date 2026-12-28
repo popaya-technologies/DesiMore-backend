@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { MessageController } from "../controllers/message.controller";
+import { adminOrStore } from "../middlewares/admin-or-store.middleware";
 import { authenticate } from "../middlewares/auth.middleware";
 import { checkPermission, requireStaff } from "../middlewares/rbac.middleware";
 
@@ -20,7 +21,7 @@ router.put("/", ...staffWrite, MessageController.upsertMessage);
 router.get("/", MessageController.getAllMessages);
 
 // Products linked to a ticker/tipper message key
-router.get("/:key/products", MessageController.getMessageProducts);
+router.get("/:key/products", adminOrStore("product"), MessageController.getMessageProducts);
 router.post(
   "/:key/products",
   ...staffWrite,
