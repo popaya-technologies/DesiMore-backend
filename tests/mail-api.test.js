@@ -14,7 +14,7 @@ const { User } = require("../src/entities/user.entity");
 const { NewsletterSubscriber } = require("../src/entities/newsletter-subscriber.entity");
 const { MailRequest } = require("../src/entities/mail-request.entity");
 const { CreateMail1790467200000 } = require("../src/migrations/1790467200000-CreateMail");
-const { generateAccessToken } = require("../src/utils/jwt");
+const { storeCookie } = require("./helpers/session");
 const email = require("../src/utils/email");
 const originalSend = email.sendEmail;
 let sent = [], fail = false, adminCookie, userCookie;
@@ -48,7 +48,7 @@ before(async () => {
     });
     user.setPassword("mail-test-password");
     await db.getRepository(User).save(user);
-    const cookie = "accessToken=" + generateAccessToken({ userId: user.id, email: user.email });
+    const cookie = await storeCookie(user);
     if (role === "su") adminCookie = cookie; else userCookie = cookie;
   }
 });

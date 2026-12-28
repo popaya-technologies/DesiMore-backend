@@ -1,14 +1,10 @@
 import { Request, Response, NextFunction } from "express";
-import {
-  getTokenScope,
-  TokenScope,
-  verifyAccessToken,
-  verifyRefreshToken,
-} from "../utils/jwt";
-import { COOKIE_NAMES, setTokens } from "../utils/helper";
+import { getTokenScope, TokenScope, verifyAccessToken } from "../utils/jwt";
+import { COOKIE_NAMES } from "../utils/helper";
 import { AppDataSource } from "../data-source";
 import { User } from "../entities/user.entity";
 import { RBACService } from "../services/rbac.service";
+import { isSessionActive, renewSession } from "../services/session.service";
 // System users are not in use for now; uncomment to restore.
 // import { SystemUser } from "../entities/system-user.entity";
 
@@ -49,51 +45,12 @@ export const authenticate = async (
         return;
       }
 
-      const refreshPayload = verifyRefreshToken(refreshToken);
-
-      if (getTokenScope(refreshPayload) !== scope) {
+      const renewed = await renewSession(res, refreshToken, scope);
+      if (!renewed) {
         res.status(401).json({ message: "Invalid refresh token" });
         return;
       }
-
-      // System users are not in use for now; uncomment (and wrap the rest in else) to restore.
-      // if (refreshPayload.accountType === "system-user") {
-      //   const systemUser = await systemUserRepository.findOne({
-      //     where: { id: refreshPayload.userId, isActive: true },
-      //   });
-      //
-      //   if (!systemUser) {
-      //     res.status(401).json({ message: "Invalid refresh token" });
-      //     return;
-      //   }
-      //
-      //   const tokens = setTokens(
-      //     res,
-      //     systemUser.id,
-      //     systemUser.email,
-      //     "system-user",
-      //   );
-      //   decoded = verifyAccessToken(tokens.accessToken);
-      // }
-      const user = await userRepository.findOne({
-        where: { id: refreshPayload.userId },
-        select: ["id", "email", "userRole", "refreshToken"],
-      });
-
-      if (
-        !user ||
-        user.refreshToken !== refreshToken ||
-        (scope === "admin" && user.userRole !== "su")
-      ) {
-        res.status(401).json({ message: "Invalid refresh token" });
-        return;
-      }
-
-      const tokens = setTokens(res, user.id, user.email, "user", scope);
-      await userRepository.update(user.id, {
-        refreshToken: tokens.refreshToken,
-      });
-      decoded = verifyAccessToken(tokens.accessToken);
+      decoded = verifyAccessToken(renewed);
     }
 
     if (getTokenScope(decoded) !== scope) {
@@ -101,7 +58,14 @@ export const authenticate = async (
       return;
     }
 
-    // System users are not in use for now; uncomment to restore.
+    // Logging out or changing the password ends the session immediately.
+    if (!(await isSessionActive(decoded))) {
+      res.status(401).json({ message: "Session expired" });
+      return;
+    }
+
+    // System users are not in use for now. To restore, uncomment this and add
+    // system user support to session.service.ts (sessions belong to users).
     // if (decoded.accountType === "system-user") {
     //   const systemUser = await systemUserRepository.findOne({
     //     where: { id: decoded.userId, isActive: true },

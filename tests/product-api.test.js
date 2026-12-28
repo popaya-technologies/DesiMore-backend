@@ -42,7 +42,7 @@ const { StockStatus } = require("../src/entities/stock-status.entity");
 const {
   ExpandProductForm1790035200000,
 } = require("../src/migrations/1790035200000-ExpandProductForm");
-const { generateAccessToken } = require("../src/utils/jwt");
+const { storeCookie } = require("./helpers/session");
 const app = require("../src/app").default;
 let api,
   adminCookie,
@@ -208,11 +208,7 @@ before(async () => {
     });
     u.setPassword("test-password");
     await db.getRepository(User).save(u);
-    return {
-      entity: u,
-      cookie:
-        "accessToken=" + generateAccessToken({ userId: u.id, email: u.email }),
-    };
+    return { entity: u, cookie: await storeCookie(u) };
   }
   adminCookie = (await user("su", 1)).cookie;
   const shopper = await user("user", 2);
@@ -930,13 +926,7 @@ test("only the super admin can list or restore deleted products", async () => {
       permissionId: permission.id,
     });
   }
-  const staffCookie =
-    "accessToken=" +
-    generateAccessToken({
-      userId: staff.id,
-      email: staff.email,
-      accountType: "user",
-    });
+  const staffCookie = await storeCookie(staff);
   // Proves the staff account works and does hold product permissions.
   assert.equal(
     (await call("get", "/api/products/form-options", staffCookie)).status,

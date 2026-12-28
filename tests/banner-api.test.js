@@ -15,7 +15,7 @@ const { User } = require("../src/entities/user.entity");
 const { Banner } = require("../src/entities/banner.entity");
 const { Permission } = require("../src/entities/permission.entity");
 const { CreateBanners1790553600000 } = require("../src/migrations/1790553600000-CreateBanners");
-const { generateAccessToken } = require("../src/utils/jwt");
+const { storeCookie } = require("./helpers/session");
 const api = request(require("../src/app").default);
 let adminCookie, userCookie;
 const payload = (overrides = {}) => ({
@@ -49,7 +49,7 @@ before(async () => {
     });
     user.setPassword("banner-test-password");
     await db.getRepository(User).save(user);
-    const cookie = "accessToken=" + generateAccessToken({ userId: user.id, email: user.email });
+    const cookie = await storeCookie(user);
     if (role === "su") adminCookie = cookie; else userCookie = cookie;
   }
 });

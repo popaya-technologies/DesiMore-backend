@@ -10,6 +10,8 @@ export interface TokenPayload {
   email: string;
   accountType?: "user" | "system-user";
   scope?: TokenScope;
+  // user_sessions row this token belongs to.
+  sid?: string;
 }
 
 // Tokens issued before scopes existed belong to the store login.

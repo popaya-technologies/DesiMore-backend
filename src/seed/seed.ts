@@ -2,11 +2,36 @@ import { AppDataSource } from "../data-source";
 import { Category } from "../entities/category.entity";
 import { Brand } from "../entities/brand.entity";
 import { User } from "../entities/user.entity";
+import { PASSWORD_MIN_LENGTH } from "../dto/auth.dto";
 import { RBACService } from "../services/rbac.service";
 import { RolePermission } from "../entities/role-permission.entity";
 import { UserRole } from "../entities/user-role.entity";
 
+// Super admin details come from .env, so no credentials live in the code.
+const readAdminSeed = () => {
+  const read = (key: string) => {
+    const value = process.env[key]?.trim();
+    if (!value) throw new Error(`${key} is not set in .env`);
+    return value;
+  };
+  const password = read("SEED_ADMIN_PASSWORD");
+  if (password.length < PASSWORD_MIN_LENGTH)
+    throw new Error(
+      `SEED_ADMIN_PASSWORD must be at least ${PASSWORD_MIN_LENGTH} characters`,
+    );
+  return {
+    firstname: read("SEED_ADMIN_FIRSTNAME"),
+    lastname: read("SEED_ADMIN_LASTNAME"),
+    username: read("SEED_ADMIN_USERNAME").toLowerCase(),
+    email: read("SEED_ADMIN_EMAIL").toLowerCase(),
+    phone: read("SEED_ADMIN_PHONE"),
+    password,
+  };
+};
+
 async function seed() {
+  // Read first, so a missing setting stops the seed before it writes anything.
+  const adminSeed = readAdminSeed();
   await AppDataSource.initialize();
   const rolePermissionRepository = AppDataSource.getRepository(RolePermission);
   const userRoleRepository = AppDataSource.getRepository(UserRole);
@@ -284,30 +309,30 @@ async function seed() {
       await brandRepository.save(brandRepository.create(brand));
     }
   }
-  //addmin creation
+  // Super admin ("su") account, configured by the SEED_ADMIN_* variables in .env.
   const userRepository = AppDataSource.getRepository(User);
   let admin = await userRepository.findOne({
-    where: { email: "poojan@popaya.in" },
+    where: { email: adminSeed.email },
   });
   if (!admin) {
     admin = new User();
-    admin.firstname = "Poojan";
-    admin.lastname = "Shah";
-    admin.username = "poojan23";
-    admin.email = "poojan@popaya.in";
-    admin.phone = "+919833729922";
-    admin.userRole = "su";
-    admin.setPassword("1234567");
-    await userRepository.save(admin);
+    admin.firstname = adminSeed.firstname;
+    admin.lastname = adminSeed.lastname;
+    admin.username = adminSeed.username;
+    admin.email = adminSeed.email;
+    admin.phone = adminSeed.phone;
+    admin.setPassword(adminSeed.password);
   }
+  // Also repairs an admin that an older version of this seed left without "su".
+  // An existing account keeps its password.
+  admin.userRole = "su";
+  await userRepository.save(admin);
 
   // Assign admin role to admin user
   await ensureUserRole(admin.id, adminRole.id);
 
   console.log("Database seeded successfully");
-  console.log("Admin user created:");
-  console.log(`Email: poojan@popaya.in`);
-  console.log(`Password: 1234567`);
+  console.log(`Super admin ready: ${admin.email}`);
 
   process.exit(0);
 }

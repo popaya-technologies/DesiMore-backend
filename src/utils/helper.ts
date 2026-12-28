@@ -13,15 +13,20 @@ export const COOKIE_NAMES: Record<
   admin: { access: "adminAccessToken", refresh: "adminRefreshToken" },
 };
 
+// Lifetime of a refresh token and of the session behind it.
+export const REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
 export const setTokens = (
   res: Response,
   userId: string,
   email: string,
   accountType: "user" | "system-user" = "user",
   scope: TokenScope = "store",
+  sid?: string,
 ) => {
-  const accessToken = generateAccessToken({ userId, email, accountType, scope });
-  const refreshToken = generateRefreshToken({ userId, email, accountType, scope });
+  const payload = { userId, email, accountType, scope, ...(sid ? { sid } : {}) };
+  const accessToken = generateAccessToken(payload);
+  const refreshToken = generateRefreshToken(payload);
 
   // Set cookies
   res.cookie(COOKIE_NAMES[scope].access, accessToken, {
@@ -36,7 +41,7 @@ export const setTokens = (
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: REFRESH_TOKEN_MAX_AGE_MS,
   });
 
   return { accessToken, refreshToken };

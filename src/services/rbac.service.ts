@@ -103,8 +103,11 @@ export const RBACService = {
     const savedUserRole = await userRoleRepository.save(userRole);
 
     // Keep legacy user.userRole column in sync with the most recently assigned role
-    user.userRole = role.name;
-    await userRepository.save(user);
+    // (super admins stay "su", which the admin login requires).
+    if (!user.isSuperAdmin()) {
+      user.userRole = role.name;
+      await userRepository.save(user);
+    }
 
     return savedUserRole;
   },

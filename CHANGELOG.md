@@ -4,8 +4,18 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 
 ## 2026-12-28
 
+Run migration `AddUserSessions1793059200000` before starting this version;
+logins fail without it. Everyone has to log in again once.
+
 ### Added
 
+- Each login has its own row in the new `user_sessions` table, so several
+  devices, and the store and admin panel, can be signed in at the same time.
+- Login is blocked for 15 minutes after 5 failed attempts on an account, counted
+  across store and admin login (429). Counts are kept in memory (new
+  `express-rate-limit` dependency).
+- A password reset code stops working after 5 wrong guesses, and at most 5 codes
+  per hour can be requested for an email (429).
 - `POST /api/uploads/image` and `/api/uploads/images` accept AVIF images.
 
 ### Changed
@@ -16,8 +26,27 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 - System users are disabled for now. `/api/system-users` and
   `/api/system-user-groups` return 404, system users get 401 "Invalid
   credentials" from `POST /api/auth/login`, and their existing sessions are
-  rejected. The code is commented out, not removed, and no tables or data
-  changed.
+  rejected. Their login, routes and permission loading are commented out; their
+  refresh code was removed with the old token handling. No tables or data changed.
+- `POST /api/auth/register` and `/register/wholesaler` validate every field and
+  return 400 with a readable `message`. Passwords need 8 to 100 characters, also
+  on `POST /api/auth/reset-password`.
+- `POST /api/auth/refresh-token` returns only a `message`; the tokens are set as
+  HTTP-only cookies. Missing or invalid tokens return 401 instead of 400 or 500.
+- Resetting a password, or an admin changing it, signs that user out everywhere.
+- `npm run seed` creates the super admin from the `SEED_ADMIN_*` variables in
+  `.env` and stops if one is missing. It no longer prints a password.
+- `users.refreshToken` is no longer used. The column is kept for now.
+
+### Fixed
+
+- Logout always clears the cookies, ends only the current session, and takes
+  effect immediately for access tokens too.
+- `POST /api/auth/login` without a body returns 401 instead of 500.
+- `POST /api/auth/reset-password` no longer reveals whether an email exists, and
+  no longer reports success when the new password is missing.
+- Assigning a role to a super admin no longer removes `su`, which locked the
+  seeded admin out of the admin panel.
 
 ### Removed
 

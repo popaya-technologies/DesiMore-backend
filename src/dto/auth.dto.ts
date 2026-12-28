@@ -1,7 +1,52 @@
-import { IsEmail, IsIn, IsOptional, IsPhoneNumber, IsString, Matches, MaxLength, MinLength } from "class-validator";
+import { IsEmail, IsIn, IsOptional, isPhoneNumber, IsPhoneNumber, IsString, Matches, MaxLength, MinLength, ValidateBy } from "class-validator";
 
 const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
 const USERNAME_MESSAGE = "Username may contain only letters, numbers, and underscores";
+
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 100;
+
+// Any international number ("+91 ...") or a US number without its country code,
+// which the storefront sign-up form allows.
+const IsSignUpPhone = () =>
+  ValidateBy({
+    name: "isSignUpPhone",
+    validator: {
+      validate: (value) => isPhoneNumber(value) || isPhoneNumber(value, "US"),
+      defaultMessage: () => "Please enter a valid phone number",
+    },
+  });
+
+// Shopper sign-up and staff-created wholesalers.
+export class RegisterDto {
+  @IsString()
+  @MinLength(3)
+  @MaxLength(50)
+  @Matches(USERNAME_PATTERN, { message: USERNAME_MESSAGE })
+  username!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  firstname!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(50)
+  lastname!: string;
+
+  @IsEmail()
+  @MaxLength(255)
+  email!: string;
+
+  @IsSignUpPhone()
+  phone!: string;
+
+  @IsString()
+  @MinLength(PASSWORD_MIN_LENGTH)
+  @MaxLength(PASSWORD_MAX_LENGTH)
+  password!: string;
+}
 
 export class UpdateProfileDto {
   @IsString()

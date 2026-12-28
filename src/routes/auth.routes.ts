@@ -3,6 +3,10 @@ import { Router } from "express";
 import { AuthController } from "../controllers/auth.controller";
 import { authenticate } from "../middlewares/auth.middleware";
 import {
+  loginLimiter,
+  passwordResetRequestLimiter,
+} from "../middlewares/rate-limit.middleware";
+import {
   checkPermission,
   checkPermissionOnAny,
   requireStaff,
@@ -19,10 +23,14 @@ router.post(
   checkPermission("user", "create"),
   AuthController.registerWholesaler
 );
-router.post("/login", AuthController.login);
+router.post("/login", loginLimiter, AuthController.login);
 router.post("/logout", AuthController.logout);
 router.post("/refresh-token", AuthController.refreshToken);
-router.post("/request-password-reset", AuthController.requestPasswordReset);
+router.post(
+  "/request-password-reset",
+  passwordResetRequestLimiter,
+  AuthController.requestPasswordReset
+);
 router.post("/reset-password", AuthController.resetPassword);
 router.get("/me", authenticate, AuthController.getMe);
 router.patch("/me", authenticate, AuthController.updateMe);

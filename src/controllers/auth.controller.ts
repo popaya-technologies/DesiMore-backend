@@ -5,26 +5,29 @@ import { SystemUser } from "../entities/system-user.entity";
 import {
   AdminCreateCustomerDto,
   AdminUpdateCustomerDto,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  RegisterDto,
   UpdateProfileDto,
 } from "../dto/auth.dto";
-import {
-  generateAccessToken,
-  generateRefreshToken,
-  getTokenScope,
-  verifyRefreshToken,
-} from "../utils/jwt";
-import * as bcrypt from "bcryptjs";
+import { randomInt } from "crypto";
 import { sendPasswordResetOtp } from "../utils/email";
-import { clearTokens, setTokens } from "../utils/helper";
+import { clearTokens, COOKIE_NAMES } from "../utils/helper";
+import { readLoginIdentifier } from "../middlewares/rate-limit.middleware";
+import {
+  endAllSessions,
+  endSession,
+  renewSession,
+  startSession,
+} from "../services/session.service";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
 import { RBACService } from "../services/rbac.service";
 import { Brackets } from "typeorm";
 import { getDefaultCustomerGroupId } from "../services/customer-group.service";
 
-const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
-const isValidUsername = (value: unknown): value is string =>
-  typeof value === "string" && USERNAME_PATTERN.test(value.trim());
+// Wrong guesses allowed per password reset code.
+const MAX_RESET_OTP_ATTEMPTS = 5;
 
 const userRepository = AppDataSource.getRepository(User);
 const systemUserRepository = AppDataSource.getRepository(SystemUser);
@@ -57,6 +60,23 @@ const firstValidationMessage = (
   }
   const constraints = first?.constraints ?? {};
   return Object.values(constraints)[0] ?? "Invalid customer data";
+};
+
+// Validated sign-up fields, or an error message for the client.
+const readRegistration = async (
+  body: any,
+): Promise<{ dto?: RegisterDto; message?: string }> => {
+  const trimmed: Record<string, unknown> = { ...(body ?? {}) };
+  for (const key of ["username", "firstname", "lastname", "email", "phone"]) {
+    const value = trimmed[key];
+    if (typeof value === "string") trimmed[key] = value.trim();
+  }
+  const dto = plainToInstance(RegisterDto, trimmed);
+  const errors = await validate(dto, { whitelist: true });
+  if (errors.length > 0) return { message: firstValidationMessage(errors) };
+  dto.username = dto.username.toLowerCase();
+  dto.email = dto.email.toLowerCase();
+  return { dto };
 };
 
 // Case-insensitive duplicate check for username, email and phone.
@@ -189,7 +209,11 @@ export const AuthController = {
         user.userRole = "customer";
       }
       if (dto.password) user.setPassword(dto.password);
-      await userRepository.save(user);
+      await AppDataSource.transaction(async (manager) => {
+        await manager.getRepository(User).save(user);
+        // A new password signs the customer out everywhere.
+        if (dto.password) await endAllSessions(user.id, manager);
+      });
 
       const updated = await userRepository.findOne({
         where: { id: user.id },
@@ -204,21 +228,15 @@ export const AuthController = {
 
   register: async (req: Request, res: Response): Promise<void> => {
     try {
-      const { username, firstname, lastname, email, phone, password } =
-        req.body;
-
-      if (!isValidUsername(username)) {
-        res.status(400).json({
-          message: "Username may contain only letters, numbers, and underscores",
-        });
+      const { dto, message } = await readRegistration(req.body);
+      if (!dto) {
+        res.status(400).json({ message });
         return;
       }
-      const normalizedUsername = username.trim().toLowerCase();
-      const normalizedEmail = String(email ?? "").trim().toLowerCase();
 
       // Check if username or email already exists
       const existingUser = await userRepository.findOne({
-        where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
+        where: [{ username: dto.username }, { email: dto.email }, { phone: dto.phone }],
       });
 
       if (existingUser) {
@@ -234,17 +252,22 @@ export const AuthController = {
       // Every self-registered shopper joins the "Customer" group.
       user.customerGroupId = await getDefaultCustomerGroupId("customer");
       user.avatar = "";
-      user.username = normalizedUsername;
-      user.firstname = firstname;
-      user.lastname = lastname;
-      user.email = normalizedEmail;
-      user.phone = phone;
-      user.setPassword(password);
+      user.username = dto.username;
+      user.firstname = dto.firstname;
+      user.lastname = dto.lastname;
+      user.email = dto.email;
+      user.phone = dto.phone;
+      user.setPassword(dto.password);
 
       await userRepository.save(user);
 
       // Return user data without sensitive information
-      const { password: _, refreshToken, ...userResponse } = user;
+      const {
+        password: _,
+        refreshToken,
+        resetPasswordOtpAttempts,
+        ...userResponse
+      } = user;
 
       res.status(201).json(userResponse);
     } catch (error) {
@@ -255,21 +278,15 @@ export const AuthController = {
 
   registerWholesaler: async (req: Request, res: Response): Promise<void> => {
     try {
-      const { username, firstname, lastname, email, phone, password } =
-        req.body;
-
-      if (!isValidUsername(username)) {
-        res.status(400).json({
-          message: "Username may contain only letters, numbers, and underscores",
-        });
+      const { dto, message } = await readRegistration(req.body);
+      if (!dto) {
+        res.status(400).json({ message });
         return;
       }
-      const normalizedUsername = username.trim().toLowerCase();
-      const normalizedEmail = String(email ?? "").trim().toLowerCase();
 
       // Check if username, email, or phone already exists
       const existingUser = await userRepository.findOne({
-        where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
+        where: [{ username: dto.username }, { email: dto.email }, { phone: dto.phone }],
       });
 
       if (existingUser) {
@@ -294,19 +311,24 @@ export const AuthController = {
       // Every wholesaler joins the "Wholesaler" group.
       user.customerGroupId = await getDefaultCustomerGroupId("wholesaler");
       user.avatar = "";
-      user.username = normalizedUsername;
-      user.firstname = firstname;
-      user.lastname = lastname;
-      user.email = normalizedEmail;
-      user.phone = phone;
-      user.setPassword(password);
+      user.username = dto.username;
+      user.firstname = dto.firstname;
+      user.lastname = dto.lastname;
+      user.email = dto.email;
+      user.phone = dto.phone;
+      user.setPassword(dto.password);
 
       await userRepository.save(user);
 
       // Link RBAC role (also syncs user.userRole)
       await RBACService.assignRoleToUser(user.id, wholesalerRole.id);
 
-      const { password: _, refreshToken, ...userResponse } = user;
+      const {
+        password: _,
+        refreshToken,
+        resetPasswordOtpAttempts,
+        ...userResponse
+      } = user;
 
       res.status(201).json(userResponse);
     } catch (error) {
@@ -322,10 +344,8 @@ export const AuthController = {
   ): Promise<void> => {
     // ← ADD THIS
     try {
-      const identifier = String(req.body.email ?? req.body.username ?? "")
-        .trim()
-        .toLowerCase();
-      const password = String(req.body.password ?? "");
+      const identifier = readLoginIdentifier(req.body);
+      const password = String(req.body?.password ?? "");
 
       // Keep email and username namespaces separate. Otherwise a customer
       // username equal to a system user's email could authenticate as either.
@@ -342,16 +362,13 @@ export const AuthController = {
           "email",
           "phone",
           "password",
-          "refreshToken",
           "avatar",
           "userRole",
         ],
       });
 
       if (user && (await user.comparePassword(password))) {
-        const { refreshToken } = setTokens(res, user.id, user.email, "user");
-
-        await userRepository.update(user.id, { refreshToken });
+        await startSession(res, user, "store");
 
         res.status(200).json({
           id: user.id,
@@ -418,19 +435,9 @@ export const AuthController = {
   logout: async (req: Request, res: Response): Promise<void> => {
     // ← ADD THIS
     try {
-      const { refreshToken } = req.cookies;
-      if (refreshToken) {
-        const decoded = verifyRefreshToken(refreshToken);
-        const user = decoded.accountType === "system-user"
-          ? null
-          : await userRepository.findOne({ where: { id: decoded.userId } });
-
-        if (user) {
-          await userRepository.update(user.id, { refreshToken: null });
-        }
-      }
-
       clearTokens(res);
+      await endSession(req.cookies, "store");
+
       res.status(200).json({
         message: "Logged out successfully",
       });
@@ -445,62 +452,14 @@ export const AuthController = {
   refreshToken: async (req: Request, res: Response): Promise<void> => {
     // ← ADD THIS
     try {
-      const { refreshToken } = req.cookies;
-      if (!refreshToken) {
-        res.status(400).json({
-          message: "Refresh token missing",
-        });
+      const token = req.cookies?.[COOKIE_NAMES.store.refresh];
+      if (!(await renewSession(res, token, "store"))) {
+        res.status(401).json({ message: "Invalid refresh token" });
         return;
       }
 
-      const decoded = verifyRefreshToken(refreshToken);
-
-      if (getTokenScope(decoded) !== "store") {
-        res.status(400).json({ message: "Invalid refresh token" });
-        return;
-      }
-
-      // System users are not in use for now; uncomment to restore.
-      // if (decoded.accountType === "system-user") {
-      //   const systemUser = await systemUserRepository.findOne({
-      //     where: { id: decoded.userId, isActive: true },
-      //   });
-      //
-      //   if (!systemUser) {
-      //     res.status(400).json({ message: "Invalid refresh token" });
-      //     return;
-      //   }
-      //
-      //   const tokens = setTokens(res, systemUser.id, systemUser.email, "system-user");
-      //   res.status(200).json(tokens);
-      //   return;
-      // }
-
-      const user = await userRepository.findOne({
-        where: { id: decoded.userId },
-        select: ["id", "email", "refreshToken"],
-      });
-
-      if (!user || user.refreshToken !== refreshToken) {
-        res.status(400).json({
-          message: "Invalid refresh token",
-        });
-        return;
-      }
-
-      const { accessToken, refreshToken: newRefreshToken } = setTokens(
-        res,
-        user.id,
-        user.email,
-        "user",
-      );
-
-      await userRepository.update(user.id, { refreshToken: newRefreshToken });
-
-      res.status(200).json({
-        accessToken,
-        refreshToken: newRefreshToken,
-      });
+      // The new tokens are only in the HTTP-only cookies.
+      res.status(200).json({ message: "Session refreshed" });
     } catch (error) {
       console.error(error);
       res.status(500).json({
@@ -512,7 +471,7 @@ export const AuthController = {
   requestPasswordReset: async (req: Request, res: Response): Promise<void> => {
     // ← ADD THIS
     try {
-      const { email } = req.body;
+      const { email } = req.body ?? {};
       const emailNormalized = String(email ?? "").trim().toLowerCase();
 
       const user = await userRepository
@@ -528,11 +487,12 @@ export const AuthController = {
         return;
       }
 
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const otp = randomInt(100000, 1000000).toString();
       const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
       user.resetPasswordOtp = otp;
       user.resetPasswordOtpExpiry = otpExpiry;
+      user.resetPasswordOtpAttempts = 0;
       await userRepository.save(user);
 
       await sendPasswordResetOtp(user.email, otp);
@@ -551,7 +511,18 @@ export const AuthController = {
   resetPassword: async (req: Request, res: Response): Promise<void> => {
     // ← ADD THIS
     try {
-      const { email, otp, newPassword } = req.body;
+      const { email, otp, newPassword } = req.body ?? {};
+      // Checked first, so a rejected password does not use up the code.
+      if (
+        typeof newPassword !== "string" ||
+        newPassword.length < PASSWORD_MIN_LENGTH ||
+        newPassword.length > PASSWORD_MAX_LENGTH
+      ) {
+        res.status(400).json({
+          message: `Password must be ${PASSWORD_MIN_LENGTH} to ${PASSWORD_MAX_LENGTH} characters`,
+        });
+        return;
+      }
       const emailNormalized = String(email ?? "").trim().toLowerCase();
       // Load hidden OTP fields (select: false) explicitly
       const user = await userRepository
@@ -560,24 +531,28 @@ export const AuthController = {
         .where("LOWER(user.email) = :email", { email: emailNormalized })
         .getOne();
 
-      if (!user) {
-        res.status(404).json({
-          message: "User not found",
-        });
-        return;
-      }
-
       const providedOtp = String(otp ?? "").trim();
       const now = Date.now();
-      const expiryTime = user.resetPasswordOtpExpiry
+      const expiryTime = user?.resetPasswordOtpExpiry
         ? new Date(user.resetPasswordOtpExpiry).getTime()
         : 0;
-      if (
-        !user.resetPasswordOtp ||
-        user.resetPasswordOtp !== providedOtp ||
-        !user.resetPasswordOtpExpiry ||
-        expiryTime < now
-      ) {
+      const hasLiveCode = Boolean(user?.resetPasswordOtp) && expiryTime >= now;
+      // Count the guess before comparing it, so parallel guesses cannot get past
+      // the limit. Unknown emails get the same reply as a wrong code.
+      const attempt = hasLiveCode
+        ? await userRepository
+            .createQueryBuilder()
+            .update()
+            .set({
+              resetPasswordOtpAttempts: () => '"resetPasswordOtpAttempts" + 1',
+            })
+            .where('"id" = :id AND "resetPasswordOtpAttempts" < :max', {
+              id: user.id,
+              max: MAX_RESET_OTP_ATTEMPTS,
+            })
+            .execute()
+        : null;
+      if (!attempt?.affected || user.resetPasswordOtp !== providedOtp) {
         res.status(400).json({
           message: "Invalid or expired OTP",
         });
@@ -587,9 +562,11 @@ export const AuthController = {
       user.setPassword(newPassword);
       user.resetPasswordOtp = null;
       user.resetPasswordOtpExpiry = null;
-      user.refreshToken = null;
 
-      await userRepository.save(user);
+      await AppDataSource.transaction(async (manager) => {
+        await manager.getRepository(User).save(user);
+        await endAllSessions(user.id, manager);
+      });
 
       res.status(200).json({
         message: "Password reset successfully",

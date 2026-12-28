@@ -81,6 +81,10 @@ export class User {
   @Column({ type: "timestamp", nullable: true, select: false })
   resetPasswordOtpExpiry: Date | null;
 
+  // Guesses made against the current reset code.
+  @Column({ type: "integer", default: 0, select: false })
+  resetPasswordOtpAttempts: number;
+
   @CreateDateColumn()
   createdAt: Date;
 
