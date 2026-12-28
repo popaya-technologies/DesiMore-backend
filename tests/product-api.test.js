@@ -33,8 +33,6 @@ const { Role } = require("../src/entities/role.entity");
 const { UserRole } = require("../src/entities/user-role.entity");
 const { Permission } = require("../src/entities/permission.entity");
 const { RolePermission } = require("../src/entities/role-permission.entity");
-const { SystemUser } = require("../src/entities/system-user.entity");
-const { SystemUserGroup } = require("../src/entities/system-user-group.entity");
 const { CartItem } = require("../src/entities/cart-item.entity");
 const { CustomerGroup } = require("../src/entities/customer-group.entity");
 const { SystemLanguage } = require("../src/entities/system-language.entity");
@@ -349,7 +347,6 @@ test("all form tabs round-trip; rich text is sanitized and related products are 
             subtractStock: true,
             pricePrefix: "+",
             price: 3,
-            points: 2,
             weight: 1,
           },
         ],
@@ -519,6 +516,53 @@ test("validation rejects malformed fields, missing required fields, aliases and 
       JSON.stringify({ data, body: result.body }),
     );
   }
+});
+test("discount limits are enforced and prices are compared per customer group", async () => {
+  const rule = (group, price, extra = {}) => ({
+    customerGroupId: group.id, quantity: 1, priority: 0, price, ...extra,
+  });
+  const post = (overrides) =>
+    call("post", "/api/products").send(payload(overrides));
+  // Unit price 20, per-box wholesale price 100.
+  for (const discount of [
+    rule(customerGroup, 0),
+    rule(customerGroup, 5, { quantity: 100000 }),
+    rule(customerGroup, 5, { priority: 1000 }),
+    rule(customerGroup, 20),
+    rule(wholesalerGroup, 100),
+  ]) {
+    const result = await post({ discounts: [discount] });
+    assert.equal(result.status, 400, JSON.stringify({ discount, body: result.body }));
+  }
+  const noBoxPrice = await post({
+    wholesalePrice: undefined,
+    discounts: [rule(wholesalerGroup, 1)],
+  });
+  assert.equal(noBoxPrice.body.message, "Discount price must be lower than the product price");
+
+  const product = await create({
+    discounts: [
+      rule(customerGroup, 0.01, { quantity: 99999, priority: 999 }),
+      rule(customerGroup, 15),
+      rule(wholesalerGroup, 90),
+    ],
+  });
+  const patch = (body) => call("patch", "/api/products/" + product.id).send(body);
+  for (const body of [{ price: 15 }, { wholesalePrice: 90 }]) {
+    const result = await patch({ title: "Must rollback", ...body });
+    assert.equal(result.status, 400, JSON.stringify(result.body));
+    assert.equal(result.body.message, "Discount price must be lower than the product price");
+  }
+  const unchanged = await call("get", "/api/products/" + product.id + "/edit");
+  assert.equal(unchanged.body.title, product.title);
+  assert.equal(Number(unchanged.body.price), 20);
+  assert.equal(unchanged.body.discounts.length, 3);
+
+  // The new price in the same request is the one compared.
+  const raised = await patch({ price: 30, discounts: [rule(customerGroup, 25)] });
+  assert.equal(raised.status, 200, JSON.stringify(raised.body));
+  const lowered = await patch({ price: 24, discounts: [rule(customerGroup, 25)] });
+  assert.equal(lowered.status, 400);
 });
 test("invalid nested ID rolls back scalar edits and related row deletion", async () => {
   const product = await create();
@@ -860,28 +904,38 @@ test("restore rejects unknown products and titles already in use", async () => {
 test("only the super admin can list or restore deleted products", async () => {
   const product = await create();
   await call("delete", "/api/products/" + product.id);
-  const group = await db.getRepository(SystemUserGroup).save({
-    name: "Product staff",
-    accessPermissions: ["product"],
-    modifyPermissions: ["product"],
+  const staff = new User();
+  Object.assign(staff, {
+    firstname: "Test",
+    lastname: "Staff",
+    username: "staff",
+    email: "staff@example.com",
+    phone: "+14155552099",
+    userRole: "manager",
   });
-  const staff = await db.getRepository(SystemUser).save(
-    db.getRepository(SystemUser).create({
-      username: "staff",
-      firstName: "Test",
-      lastName: "Staff",
-      email: "staff@example.com",
-      password: "unused",
-      userGroupId: group.id,
-      isActive: true,
-    }),
-  );
+  staff.setPassword("test-password");
+  await db.getRepository(User).save(staff);
+  const staffRole = await db.getRepository(Role).save({ name: "manager" });
+  await db.getRepository(UserRole).save({ userId: staff.id, roleId: staffRole.id });
+  for (const action of ["read", "update"]) {
+    const permission =
+      (await db.getRepository(Permission).findOneBy({ resource: "product", action })) ??
+      (await db.getRepository(Permission).save({
+        name: action + "-product",
+        resource: "product",
+        action,
+      }));
+    await db.getRepository(RolePermission).save({
+      roleId: staffRole.id,
+      permissionId: permission.id,
+    });
+  }
   const staffCookie =
     "accessToken=" +
     generateAccessToken({
       userId: staff.id,
       email: staff.email,
-      accountType: "system-user",
+      accountType: "user",
     });
   // Proves the staff account works and does hold product permissions.
   assert.equal(
@@ -1221,6 +1275,8 @@ test("option edits preserve IDs; date and signed adjustments are validated at ch
    { customerGroupId: customerGroup.id, quantity: 2, priority: 0, price: 1, dateEnd: "2020-01-01" }]
  });
  const choice = product.options.find(o => o.type === "checkbox"), date = product.options.find(o => o.type === "date");
+ assert.equal(Object.hasOwn(choice.values[0], "points"), false);
+ assert.equal(Object.hasOwn(choice.values[0], "pointsPrefix"), false);
  const options = product.options.map(o => ({ id: o.id, optionId: o.optionId, name: o.name, type: o.type, required: o.required, sortOrder: o.sortOrder, values: o.values }));
  const edit = await call("patch", "/api/products/" + product.id).send({ options });
  assert.equal(edit.status, 200, JSON.stringify(edit.body));
@@ -1231,7 +1287,10 @@ test("option edits preserve IDs; date and signed adjustments are validated at ch
  const added = await call("post", "/api/cart/items", customerCookie).send({ productId: product.id, quantity: 2, selectedOptions });
  assert.equal(added.status, 200, JSON.stringify(added.body));
  assert.equal(Number(added.body.items[0].price), 13);
- assert.equal(added.body.items[0].selectedOptions.find(o => o.optionId === choice.id).pointsAdjustment, -1);
+ const selectedChoice = added.body.items[0].selectedOptions.find(o => o.optionId === choice.id);
+ assert.equal(selectedChoice.priceAdjustment, -2);
+ assert.equal(selectedChoice.weightAdjustment, 0.5);
+ assert.equal(Object.hasOwn(selectedChoice, "pointsAdjustment"), false);
 });
 
 test("cart fetch refreshes current prices and reports unavailable items without blocking removal", async () => {

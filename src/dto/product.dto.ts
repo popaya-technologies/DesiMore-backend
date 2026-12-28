@@ -16,7 +16,7 @@ import {
   Matches,
   IsDateString,
 } from "class-validator";
-import { Type, Transform } from "class-transformer";
+import { Exclude, Type, Transform } from "class-transformer";
 export const LENGTH_CLASSES = ["inch", "centimeter", "millimeter"];
 export const WEIGHT_CLASSES = ["pound", "kilogram", "gram", "ounce"];
 export const OPTION_TYPES = [
@@ -52,8 +52,9 @@ export class OptionValueDto {
   @Min(0)
   @Max(99999999.99)
   price?: number;
-  @ValidateIf(optional) @IsIn(["+", "-"]) pointsPrefix?: "+" | "-";
-  @ValidateIf(optional) @IsInt() @Min(0) @Max(2147483647) points?: number;
+  // Older admin clients still send these fields. Drop them before validation.
+  @Exclude({ toClassOnly: true }) private pointsPrefix?: unknown;
+  @Exclude({ toClassOnly: true }) private points?: unknown;
   @ValidateIf(optional) @IsIn(["+", "-"]) weightPrefix?: "+" | "-";
   @ValidateIf(optional)
   @IsNumber({ maxDecimalPlaces: 2 })
@@ -78,9 +79,9 @@ export class DiscountDto {
   @ValidateIf(optional) @IsUUID() id?: string;
   // Must be an existing customer group (checked in the product service).
   @IsUUID() customerGroupId: string;
-  @IsInt() @Min(1) @Max(2147483647) quantity: number;
-  @IsInt() @Min(0) priority: number;
-  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(99999999.99) price: number;
+  @IsInt() @Min(1) @Max(99999) quantity: number;
+  @IsInt() @Min(0) @Max(999) priority: number;
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0.01) @Max(99999999.99) price: number;
   @ValidateIf(nullable)
   @IsDateString({ strict: true })
   @Matches(/^\d{4}-\d{2}-\d{2}$/)

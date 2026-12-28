@@ -21,7 +21,6 @@ export class OrderItem {
     name?: string;
     values?: string[];
     priceAdjustment?: number;
-    pointsAdjustment?: number;
     weightAdjustment?: number;
   }[];
 

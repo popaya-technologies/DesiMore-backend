@@ -119,7 +119,7 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
         throw new api_error_1.ApiError(400, "Duplicate option selection");
     if (selected.some((s) => !options.some((o) => o.id === s.optionId)))
         throw new api_error_1.ApiError(400, "Unknown product option");
-    let adjustment = 0, points = 0, weight = 0;
+    let adjustment = 0, weight = 0;
     const snapshot = [];
     for (const option of options) {
         const selection = selected.find((s) => s.optionId === option.id);
@@ -147,7 +147,7 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
             if (!valid)
                 throw new api_error_1.ApiError(400, "Invalid date/time option");
         }
-        let priceDelta = 0, pointsDelta = 0, weightDelta = 0;
+        let priceDelta = 0, weightDelta = 0;
         const values = ids.map((id) => {
             const value = option.values.find((v) => v.id === id);
             if (!value)
@@ -155,16 +155,13 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
             if (!allowOutOfStock && value.subtractStock && quantity > value.quantity)
                 throw new api_error_1.ApiError(400, "Insufficient option stock");
             priceDelta += (value.pricePrefix === "-" ? -1 : 1) * Number(value.price);
-            pointsDelta +=
-                (value.pointsPrefix === "-" ? -1 : 1) * Number(value.points);
             weightDelta +=
                 (value.weightPrefix === "-" ? -1 : 1) * Number(value.weight);
             return value.value;
         });
         adjustment += priceDelta;
-        points += pointsDelta;
         weight += weightDelta;
-        snapshot.push(Object.assign(Object.assign({ optionId: option.id, name: option.name }, (choice ? { valueIds: ids, values } : { text })), { priceAdjustment: (0, exports.roundMoney)(priceDelta), pointsAdjustment: pointsDelta, weightAdjustment: (0, exports.roundMoney)(weightDelta) }));
+        snapshot.push(Object.assign(Object.assign({ optionId: option.id, name: option.name }, (choice ? { valueIds: ids, values } : { text })), { priceAdjustment: (0, exports.roundMoney)(priceDelta), weightAdjustment: (0, exports.roundMoney)(weightDelta) }));
     }
     const price = (0, exports.roundMoney)((0, exports.effectivePrice)(product, quantity, wholesale, customerGroupId) + adjustment);
     if (price < 0)
@@ -172,7 +169,6 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
     return {
         price,
         selectedOptions: snapshot,
-        points,
         weight: (0, exports.roundMoney)(Number(wholesale ? product.wholesaleWeight || 0 : product.weight || 0) +
             weight),
         requiresShipping: wholesale

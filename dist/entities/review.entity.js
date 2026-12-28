@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Review = void 0;
 const typeorm_1 = require("typeorm");
 const product_entity_1 = require("./product.entity");
+const user_entity_1 = require("./user.entity");
 let Review = class Review {
 };
 exports.Review = Review;
@@ -34,6 +35,15 @@ __decorate([
     (0, typeorm_1.JoinColumn)({ name: "productId" }),
     __metadata("design:type", product_entity_1.Product)
 ], Review.prototype, "product", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", String)
+], Review.prototype, "userId", void 0);
+__decorate([
+    (0, typeorm_1.ManyToOne)(() => user_entity_1.User, { onDelete: "SET NULL", nullable: true }),
+    (0, typeorm_1.JoinColumn)({ name: "userId" }),
+    __metadata("design:type", user_entity_1.User)
+], Review.prototype, "user", void 0);
 __decorate([
     (0, typeorm_1.Column)({ type: "text" }),
     __metadata("design:type", String)

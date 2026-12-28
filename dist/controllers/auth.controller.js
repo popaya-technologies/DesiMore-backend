@@ -294,7 +294,7 @@ exports.AuthController = {
         }
     }),
     login: (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
-        var _a, _b, _c, _d, _e, _f, _g, _h;
+        var _a, _b, _c;
         // ← ADD THIS
         try {
             const identifier = String((_b = (_a = req.body.email) !== null && _a !== void 0 ? _a : req.body.username) !== null && _b !== void 0 ? _b : "")
@@ -337,38 +337,48 @@ exports.AuthController = {
                 });
                 return;
             }
-            const systemUserQuery = systemUserRepository
-                .createQueryBuilder("systemUser")
-                .addSelect("systemUser.password")
-                .leftJoinAndSelect("systemUser.userGroup", "userGroup");
-            const systemUser = yield systemUserQuery
-                .where(`LOWER(systemUser.${isEmailIdentifier ? "email" : "username"}) = :identifier`, { identifier })
-                .getOne();
-            if (!systemUser || !(yield systemUser.comparePassword(password))) {
-                res.status(401).json({ message: "Invalid credentials" });
-                return;
-            }
-            if (!systemUser.isActive) {
-                res.status(403).json({ message: "This system user account is disabled" });
-                return;
-            }
-            (0, helper_1.setTokens)(res, systemUser.id, systemUser.email, "system-user");
-            res.status(200).json({
-                id: systemUser.id,
-                firstname: systemUser.firstName,
-                lastname: systemUser.lastName,
-                username: systemUser.username,
-                email: systemUser.email,
-                phone: "",
-                avatar: (_d = systemUser.image) !== null && _d !== void 0 ? _d : "",
-                userRole: "system-user",
-                accountType: "system-user",
-                userGroup: systemUser.userGroup
-                    ? { id: systemUser.userGroup.id, name: systemUser.userGroup.name }
-                    : null,
-                accessPermissions: (_f = (_e = systemUser.userGroup) === null || _e === void 0 ? void 0 : _e.accessPermissions) !== null && _f !== void 0 ? _f : [],
-                modifyPermissions: (_h = (_g = systemUser.userGroup) === null || _g === void 0 ? void 0 : _g.modifyPermissions) !== null && _h !== void 0 ? _h : [],
-            });
+            res.status(401).json({ message: "Invalid credentials" });
+            // System users are not in use for now; to restore, uncomment and remove the
+            // 401 response above.
+            // const systemUserQuery = systemUserRepository
+            //   .createQueryBuilder("systemUser")
+            //   .addSelect("systemUser.password")
+            //   .leftJoinAndSelect("systemUser.userGroup", "userGroup");
+            // const systemUser = await systemUserQuery
+            //   .where(
+            //     `LOWER(systemUser.${isEmailIdentifier ? "email" : "username"}) = :identifier`,
+            //     { identifier },
+            //   )
+            //   .getOne();
+            //
+            // if (!systemUser || !(await systemUser.comparePassword(password))) {
+            //   res.status(401).json({ message: "Invalid credentials" });
+            //   return;
+            // }
+            //
+            // if (!systemUser.isActive) {
+            //   res.status(403).json({ message: "This system user account is disabled" });
+            //   return;
+            // }
+            //
+            // setTokens(res, systemUser.id, systemUser.email, "system-user");
+            //
+            // res.status(200).json({
+            //   id: systemUser.id,
+            //   firstname: systemUser.firstName,
+            //   lastname: systemUser.lastName,
+            //   username: systemUser.username,
+            //   email: systemUser.email,
+            //   phone: "",
+            //   avatar: systemUser.image ?? "",
+            //   userRole: "system-user",
+            //   accountType: "system-user",
+            //   userGroup: systemUser.userGroup
+            //     ? { id: systemUser.userGroup.id, name: systemUser.userGroup.name }
+            //     : null,
+            //   accessPermissions: systemUser.userGroup?.accessPermissions ?? [],
+            //   modifyPermissions: systemUser.userGroup?.modifyPermissions ?? [],
+            // });
         }
         catch (error) {
             next(error);
@@ -414,18 +424,21 @@ exports.AuthController = {
                 res.status(400).json({ message: "Invalid refresh token" });
                 return;
             }
-            if (decoded.accountType === "system-user") {
-                const systemUser = yield systemUserRepository.findOne({
-                    where: { id: decoded.userId, isActive: true },
-                });
-                if (!systemUser) {
-                    res.status(400).json({ message: "Invalid refresh token" });
-                    return;
-                }
-                const tokens = (0, helper_1.setTokens)(res, systemUser.id, systemUser.email, "system-user");
-                res.status(200).json(tokens);
-                return;
-            }
+            // System users are not in use for now; uncomment to restore.
+            // if (decoded.accountType === "system-user") {
+            //   const systemUser = await systemUserRepository.findOne({
+            //     where: { id: decoded.userId, isActive: true },
+            //   });
+            //
+            //   if (!systemUser) {
+            //     res.status(400).json({ message: "Invalid refresh token" });
+            //     return;
+            //   }
+            //
+            //   const tokens = setTokens(res, systemUser.id, systemUser.email, "system-user");
+            //   res.status(200).json(tokens);
+            //   return;
+            // }
             const user = yield userRepository.findOne({
                 where: { id: decoded.userId },
                 select: ["id", "email", "refreshToken"],

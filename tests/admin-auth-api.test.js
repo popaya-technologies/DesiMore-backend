@@ -118,8 +118,26 @@ test("every other account and bad input gets the same 401 without cookies", asyn
     assert.deepEqual(res.body, { message: "Invalid credentials" });
     assert.deepEqual(cookieNames(res), []);
   }
-  // The store login still serves system users.
-  assert.equal((await login(request(app), system.email, "/api/auth/login")).status, 200);
+});
+
+test("system users are disabled: no store login and existing tokens are rejected", async () => {
+  const system = Object.assign(new SystemUser(), {
+    id: randomUUID(), username: "staff", email: "staff@example.test", password: hash, isActive: true,
+  });
+  systemUsers.set(system.id, system);
+  for (const identifier of [system.email, system.username]) {
+    const res = await login(request(app), identifier, "/api/auth/login");
+    assert.equal(res.status, 401);
+    assert.deepEqual(res.body, { message: "Invalid credentials" });
+    assert.deepEqual(cookieNames(res), []);
+  }
+
+  const payload = { userId: system.id, email: system.email, accountType: "system-user", scope: "store" };
+  const access = `accessToken=${generateAccessToken(payload)}`;
+  const refresh = `refreshToken=${generateRefreshToken(payload)}`;
+  await request(app).get("/whoami").set("Cookie", access).expect(401);
+  await request(app).get("/whoami").set("Cookie", refresh).expect(401);
+  await request(app).post("/api/auth/refresh-token").set("Cookie", refresh).expect(400);
 });
 
 test("store and admin sessions coexist, and admin logout leaves the store session", async () => {

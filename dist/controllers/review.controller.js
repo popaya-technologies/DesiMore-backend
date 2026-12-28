@@ -16,6 +16,9 @@ const data_source_1 = require("../data-source");
 const review_entity_1 = require("../entities/review.entity");
 const product_entity_1 = require("../entities/product.entity");
 const review_dto_1 = require("../dto/review.dto");
+// Fields only the review's creator may change. Anyone else with admin review
+// access may only toggle isActive.
+const AUTHOR_ONLY_FIELDS = ["author", "title", "text", "rating", "dateAdded"];
 const reviewRepository = data_source_1.AppDataSource.getRepository(review_entity_1.Review);
 const productRepository = data_source_1.AppDataSource.getRepository(product_entity_1.Product);
 class ReviewController {
@@ -30,9 +33,17 @@ class ReviewController {
                     res.status(400).json({ errors });
                     return;
                 }
+                const productExists = yield productRepository.exists({
+                    where: { id: dto.productId },
+                });
+                if (!productExists) {
+                    res.status(404).json({ message: "Product not found" });
+                    return;
+                }
                 const review = reviewRepository.create({
                     author: dto.author.trim(),
                     productId: dto.productId,
+                    userId: req.user.id,
                     title: ((_a = dto.title) === null || _a === void 0 ? void 0 : _a.trim()) || null,
                     text: dto.text.trim(),
                     rating: dto.rating,
@@ -75,6 +86,7 @@ class ReviewController {
     }
     static submitProductReview(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
+            var _a;
             try {
                 const { productId } = req.params;
                 const user = req.user;
@@ -98,16 +110,19 @@ class ReviewController {
                 const review = reviewRepository.create({
                     author,
                     productId,
+                    userId: user.id,
                     title: dto.title.trim(),
                     text: dto.text.trim(),
                     rating: dto.rating,
                     dateAdded: new Date().toISOString().slice(0, 10),
-                    // The user is authenticated, so their review is active immediately.
-                    // Staff can still deactivate or reactivate it through the update endpoint.
-                    isActive: true,
+                    // No approval step: reviews are live unless the author hides them.
+                    isActive: (_a = dto.isActive) !== null && _a !== void 0 ? _a : true,
                 });
-                yield reviewRepository.save(review);
-                res.status(201).json({ message: "Your review was submitted successfully" });
+                const savedReview = yield reviewRepository.save(review);
+                res.status(201).json({
+                    message: "Your review was submitted successfully",
+                    data: savedReview,
+                });
             }
             catch (error) {
                 console.error("Submit product review error:", error);
@@ -262,11 +277,18 @@ class ReviewController {
                     res.status(400).json({ errors });
                     return;
                 }
+                // Admins edit the content of their own reviews and of legacy reviews
+                // with no recorded author; on anyone else's they may only toggle isActive.
+                const canEditContent = review.userId === null || review.userId === req.user.id;
+                if (!canEditContent &&
+                    AUTHOR_ONLY_FIELDS.some((field) => dto[field] !== undefined)) {
+                    res.status(403).json({
+                        message: "You can only change the status of reviews written by others",
+                    });
+                    return;
+                }
                 if (dto.author !== undefined) {
                     review.author = dto.author.trim();
-                }
-                if (dto.productId !== undefined) {
-                    review.productId = dto.productId;
                 }
                 if (dto.title !== undefined) {
                     review.title = dto.title.trim();
@@ -291,6 +313,82 @@ class ReviewController {
                 res.status(500).json({
                     message: "Failed to update review",
                 });
+            }
+        });
+    }
+    static getMyReviews(req, res) {
+        return __awaiter(this, void 0, void 0, function* () {
+            try {
+                const page = Math.max(Number(req.query.page) || 1, 1);
+                const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
+                const [reviews, total] = yield reviewRepository.findAndCount({
+                    where: { userId: req.user.id },
+                    relations: { product: true },
+                    order: { createdAt: "DESC" },
+                    skip: (page - 1) * limit,
+                    take: limit,
+                });
+                res.json({
+                    data: reviews,
+                    meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+                });
+            }
+            catch (error) {
+                console.error("Get my reviews error:", error);
+                res.status(500).json({ message: "Failed to get your reviews" });
+            }
+        });
+    }
+    static updateMyReview(req, res) {
+        return __awaiter(this, void 0, void 0, function* () {
+            try {
+                // 404 rather than 403 for other people's reviews, so ids are not probed.
+                const review = yield reviewRepository.findOne({
+                    where: { id: req.params.id, userId: req.user.id },
+                });
+                if (!review) {
+                    res.status(404).json({ message: "Review not found" });
+                    return;
+                }
+                const dto = new review_dto_1.UpdateMyReviewDto();
+                Object.assign(dto, req.body);
+                const errors = yield (0, class_validator_1.validate)(dto);
+                if (errors.length > 0) {
+                    res.status(400).json({ errors });
+                    return;
+                }
+                if (dto.title !== undefined)
+                    review.title = dto.title.trim();
+                if (dto.text !== undefined)
+                    review.text = dto.text.trim();
+                if (dto.rating !== undefined)
+                    review.rating = dto.rating;
+                if (dto.isActive !== undefined)
+                    review.isActive = dto.isActive;
+                res.json(yield reviewRepository.save(review));
+            }
+            catch (error) {
+                console.error("Update my review error:", error);
+                res.status(500).json({ message: "Failed to update review" });
+            }
+        });
+    }
+    static deleteMyReview(req, res) {
+        return __awaiter(this, void 0, void 0, function* () {
+            try {
+                const review = yield reviewRepository.findOne({
+                    where: { id: req.params.id, userId: req.user.id },
+                });
+                if (!review) {
+                    res.status(404).json({ message: "Review not found" });
+                    return;
+                }
+                yield reviewRepository.remove(review);
+                res.json({ message: "Review deleted successfully" });
+            }
+            catch (error) {
+                console.error("Delete my review error:", error);
+                res.status(500).json({ message: "Failed to delete review" });
             }
         });
     }

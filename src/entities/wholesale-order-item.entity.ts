@@ -20,7 +20,6 @@ export class WholesaleOrderItem {
     name?: string;
     values?: string[];
     priceAdjustment?: number;
-    pointsAdjustment?: number;
     weightAdjustment?: number;
   }[];
 

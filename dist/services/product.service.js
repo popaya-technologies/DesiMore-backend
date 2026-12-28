@@ -433,7 +433,11 @@ const productResponse = (product, admin = false) => {
                 type: (_d = (_c = row.option) === null || _c === void 0 ? void 0 : _c.type) !== null && _d !== void 0 ? _d : row.type,
                 required: row.required,
                 sortOrder: row.sortOrder,
-                values: row.values,
+                values: row.values.map((value) => {
+                    // Existing option values may still contain retired fields in JSONB.
+                    const _a = value, { points, pointsPrefix } = _a, currentValue = __rest(_a, ["points", "pointsPrefix"]);
+                    return currentValue;
+                }),
                 option: (_e = row.option) !== null && _e !== void 0 ? _e : null,
             });
         });
@@ -485,6 +489,17 @@ const replaceRows = (manager, entity, productId, rows, transform) => __awaiter(v
     if (keep.length)
         yield repo.save(keep);
 });
+// A discount replaces the base price, so it must be lower: the per-box
+// wholesalePrice for the "Wholesaler" group, the unit price for any other group.
+// An empty wholesalePrice counts as 0, so it allows no wholesale discount.
+const assertDiscountsBelowPrice = (discounts, product, wholesalerGroupId) => {
+    const tooHigh = discounts.some((discount) => Number(discount.price) >=
+        Number(discount.customerGroupId === wholesalerGroupId
+            ? product.wholesalePrice
+            : product.price));
+    if (tooHigh)
+        throw new api_error_1.ApiError(400, "Discount price must be lower than the product price");
+};
 const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id_1, ...args_1], void 0, function* (input, id, legacyImport = false) {
     const dto = yield (0, exports.validateProductInput)(input, !id && !legacyImport);
     if (!id && (dto.title === undefined || dto.price === undefined))
@@ -500,6 +515,7 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
             : repo.create({ summary: "", images: [], categories: [] });
         if (!product)
             throw new api_error_1.ApiError(404, "Product not found");
+        const { price: oldPrice, wholesalePrice: oldWholesalePrice } = product;
         for (const key of scalars)
             if (dto[key] !== undefined)
                 product[key] = dto[key];
@@ -601,7 +617,22 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
         }
         if (dto.discounts !== undefined) {
             yield (0, customer_group_service_1.resolveCustomerGroups)(dto.discounts.map((row) => row.customerGroupId), "discount customerGroupId", manager);
+            assertDiscountsBelowPrice(dto.discounts, product, yield (0, customer_group_service_1.findDefaultCustomerGroupId)("wholesaler", manager));
             yield replaceRows(manager, product_discount_entity_1.ProductDiscount, product.id, dto.discounts, (row) => (Object.assign(Object.assign({}, row), { dateStart: row.dateStart || null, dateEnd: row.dateEnd || null })));
+        }
+        else if (id) {
+            // Stored discounts must stay valid when a price changes without them.
+            const priceChanged = Number(product.price) !== Number(oldPrice);
+            const wholesalePriceChanged = Number(product.wholesalePrice) !== Number(oldWholesalePrice);
+            if (priceChanged || wholesalePriceChanged) {
+                const wholesalerGroupId = yield (0, customer_group_service_1.findDefaultCustomerGroupId)("wholesaler", manager);
+                const stored = yield manager
+                    .getRepository(product_discount_entity_1.ProductDiscount)
+                    .findBy({ productId: product.id });
+                assertDiscountsBelowPrice(stored.filter((discount) => discount.customerGroupId === wholesalerGroupId
+                    ? wholesalePriceChanged
+                    : priceChanged), product, wholesalerGroupId);
+            }
         }
         if (dto.options !== undefined) {
             const masterOptions = yield resolveIds(manager, option_entity_1.CatalogOption, dto.options.map((row) => row.optionId), "optionId");
@@ -629,7 +660,7 @@ const saveProduct = (input_1, id_1, ...args_1) => __awaiter(void 0, [input_1, id
                     type: master.type,
                     required: row.required,
                     sortOrder: (_a = row.sortOrder) !== null && _a !== void 0 ? _a : index,
-                    values: row.values.map((v) => (Object.assign(Object.assign({ quantity: 0, subtractStock: true, pricePrefix: "+", price: 0, pointsPrefix: "+", points: 0, weightPrefix: "+", weight: 0 }, v), { optionValueId: v.optionValueId || null, value: v.optionValueId
+                    values: row.values.map((v) => (Object.assign(Object.assign({ quantity: 0, subtractStock: true, pricePrefix: "+", price: 0, weightPrefix: "+", weight: 0 }, v), { optionValueId: v.optionValueId || null, value: v.optionValueId
                             ? masterValueById.get(v.optionValueId).name
                             : v.value.trim(), id: v.id || (0, crypto_1.randomUUID)() }))),
                 };

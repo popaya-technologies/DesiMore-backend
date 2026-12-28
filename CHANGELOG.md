@@ -2,6 +2,44 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-28
+
+### Added
+
+- `POST /api/uploads/image` and `/api/uploads/images` accept AVIF images.
+
+### Changed
+
+- GIF uploads are no longer accepted, for admins or for customer product "file"
+  options. They return 400 "Invalid file type. Only images are allowed." GIFs
+  uploaded earlier are kept and still served.
+- System users are disabled for now. `/api/system-users` and
+  `/api/system-user-groups` return 404, system users get 401 "Invalid
+  credentials" from `POST /api/auth/login`, and their existing sessions are
+  rejected. The code is commented out, not removed, and no tables or data
+  changed.
+
+### Removed
+
+- Product option values no longer have `points` and `pointsPrefix`. Requests that
+  still send them are accepted and the fields are ignored, and product responses
+  omit them even where they remain in stored data. New cart, order and wholesale
+  option snapshots no longer include `pointsAdjustment`. No migration is needed.
+
+## 2026-12-26
+
+### Changed
+
+- Product discounts are validated more strictly on create, update and import:
+  `quantity` 1 to 99,999, `priority` 0 to 999 and `price` at least 0.01.
+- A discount price must be lower than the price it replaces, otherwise the whole
+  save is rejected with 400 "Discount price must be lower than the product
+  price". The `Wholesaler` group is compared with `wholesalePrice` (per box) and
+  every other group with `price`. A request that changes either price without
+  sending `discounts` is checked against the stored discounts.
+- Existing discounts that break these rules must be corrected before the product
+  can be saved with its discounts.
+
 ## 2026-12-24
 
 ### Added

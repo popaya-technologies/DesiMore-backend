@@ -51,8 +51,9 @@ const product_return_routes_1 = __importDefault(require("./routes/product-return
 const recipe_routes_1 = __importDefault(require("./routes/recipe.routes"));
 const recipe_category_routes_1 = __importDefault(require("./routes/recipe-category.routes"));
 const store_routes_1 = __importDefault(require("./routes/store.routes"));
-const system_user_routes_1 = __importDefault(require("./routes/system-user.routes"));
-const system_user_group_routes_1 = __importDefault(require("./routes/system-user-group.routes"));
+// System users are not in use for now; uncomment to restore.
+// import systemUserRoutes from "./routes/system-user.routes";
+// import systemUserGroupRoutes from "./routes/system-user-group.routes";
 const store_location_routes_1 = __importDefault(require("./routes/store-location.routes"));
 const system_language_routes_1 = __importDefault(require("./routes/system-language.routes"));
 const currency_routes_1 = __importDefault(require("./routes/currency.routes"));
@@ -159,8 +160,9 @@ app.use("/api/product-returns", product_return_routes_1.default);
 app.use("/api/recipes", recipe_routes_1.default);
 app.use("/api/recipe-categories", recipe_category_routes_1.default);
 app.use("/api/stores", store_routes_1.default);
-app.use("/api/system-users", system_user_routes_1.default);
-app.use("/api/system-user-groups", system_user_group_routes_1.default);
+// System users are not in use for now; uncomment to restore.
+// app.use("/api/system-users", systemUserRoutes);
+// app.use("/api/system-user-groups", systemUserGroupRoutes);
 app.use("/api/store-locations", store_location_routes_1.default);
 app.use("/api/system-languages", system_language_routes_1.default);
 app.use("/api/currencies", currency_routes_1.default);

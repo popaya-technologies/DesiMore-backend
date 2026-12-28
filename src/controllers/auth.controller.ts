@@ -367,45 +367,49 @@ export const AuthController = {
         return;
       }
 
-      const systemUserQuery = systemUserRepository
-        .createQueryBuilder("systemUser")
-        .addSelect("systemUser.password")
-        .leftJoinAndSelect("systemUser.userGroup", "userGroup");
-      const systemUser = await systemUserQuery
-        .where(
-          `LOWER(systemUser.${isEmailIdentifier ? "email" : "username"}) = :identifier`,
-          { identifier },
-        )
-        .getOne();
+      res.status(401).json({ message: "Invalid credentials" });
 
-      if (!systemUser || !(await systemUser.comparePassword(password))) {
-        res.status(401).json({ message: "Invalid credentials" });
-        return;
-      }
-
-      if (!systemUser.isActive) {
-        res.status(403).json({ message: "This system user account is disabled" });
-        return;
-      }
-
-      setTokens(res, systemUser.id, systemUser.email, "system-user");
-
-      res.status(200).json({
-        id: systemUser.id,
-        firstname: systemUser.firstName,
-        lastname: systemUser.lastName,
-        username: systemUser.username,
-        email: systemUser.email,
-        phone: "",
-        avatar: systemUser.image ?? "",
-        userRole: "system-user",
-        accountType: "system-user",
-        userGroup: systemUser.userGroup
-          ? { id: systemUser.userGroup.id, name: systemUser.userGroup.name }
-          : null,
-        accessPermissions: systemUser.userGroup?.accessPermissions ?? [],
-        modifyPermissions: systemUser.userGroup?.modifyPermissions ?? [],
-      });
+      // System users are not in use for now; to restore, uncomment and remove the
+      // 401 response above.
+      // const systemUserQuery = systemUserRepository
+      //   .createQueryBuilder("systemUser")
+      //   .addSelect("systemUser.password")
+      //   .leftJoinAndSelect("systemUser.userGroup", "userGroup");
+      // const systemUser = await systemUserQuery
+      //   .where(
+      //     `LOWER(systemUser.${isEmailIdentifier ? "email" : "username"}) = :identifier`,
+      //     { identifier },
+      //   )
+      //   .getOne();
+      //
+      // if (!systemUser || !(await systemUser.comparePassword(password))) {
+      //   res.status(401).json({ message: "Invalid credentials" });
+      //   return;
+      // }
+      //
+      // if (!systemUser.isActive) {
+      //   res.status(403).json({ message: "This system user account is disabled" });
+      //   return;
+      // }
+      //
+      // setTokens(res, systemUser.id, systemUser.email, "system-user");
+      //
+      // res.status(200).json({
+      //   id: systemUser.id,
+      //   firstname: systemUser.firstName,
+      //   lastname: systemUser.lastName,
+      //   username: systemUser.username,
+      //   email: systemUser.email,
+      //   phone: "",
+      //   avatar: systemUser.image ?? "",
+      //   userRole: "system-user",
+      //   accountType: "system-user",
+      //   userGroup: systemUser.userGroup
+      //     ? { id: systemUser.userGroup.id, name: systemUser.userGroup.name }
+      //     : null,
+      //   accessPermissions: systemUser.userGroup?.accessPermissions ?? [],
+      //   modifyPermissions: systemUser.userGroup?.modifyPermissions ?? [],
+      // });
     } catch (error) {
       next(error);
     }
@@ -456,20 +460,21 @@ export const AuthController = {
         return;
       }
 
-      if (decoded.accountType === "system-user") {
-        const systemUser = await systemUserRepository.findOne({
-          where: { id: decoded.userId, isActive: true },
-        });
-
-        if (!systemUser) {
-          res.status(400).json({ message: "Invalid refresh token" });
-          return;
-        }
-
-        const tokens = setTokens(res, systemUser.id, systemUser.email, "system-user");
-        res.status(200).json(tokens);
-        return;
-      }
+      // System users are not in use for now; uncomment to restore.
+      // if (decoded.accountType === "system-user") {
+      //   const systemUser = await systemUserRepository.findOne({
+      //     where: { id: decoded.userId, isActive: true },
+      //   });
+      //
+      //   if (!systemUser) {
+      //     res.status(400).json({ message: "Invalid refresh token" });
+      //     return;
+      //   }
+      //
+      //   const tokens = setTokens(res, systemUser.id, systemUser.email, "system-user");
+      //   res.status(200).json(tokens);
+      //   return;
+      // }
 
       const user = await userRepository.findOne({
         where: { id: decoded.userId },

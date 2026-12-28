@@ -99,16 +99,12 @@ __decorate([
     __metadata("design:type", Number)
 ], OptionValueDto.prototype, "price", void 0);
 __decorate([
-    (0, class_validator_1.ValidateIf)(optional),
-    (0, class_validator_1.IsIn)(["+", "-"]),
-    __metadata("design:type", String)
+    (0, class_transformer_1.Exclude)({ toClassOnly: true }),
+    __metadata("design:type", Object)
 ], OptionValueDto.prototype, "pointsPrefix", void 0);
 __decorate([
-    (0, class_validator_1.ValidateIf)(optional),
-    (0, class_validator_1.IsInt)(),
-    (0, class_validator_1.Min)(0),
-    (0, class_validator_1.Max)(2147483647),
-    __metadata("design:type", Number)
+    (0, class_transformer_1.Exclude)({ toClassOnly: true }),
+    __metadata("design:type", Object)
 ], OptionValueDto.prototype, "points", void 0);
 __decorate([
     (0, class_validator_1.ValidateIf)(optional),
@@ -176,17 +172,18 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(1),
-    (0, class_validator_1.Max)(2147483647),
+    (0, class_validator_1.Max)(99999),
     __metadata("design:type", Number)
 ], DiscountDto.prototype, "quantity", void 0);
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(999),
     __metadata("design:type", Number)
 ], DiscountDto.prototype, "priority", void 0);
 __decorate([
     (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 2 }),
-    (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Min)(0.01),
     (0, class_validator_1.Max)(99999999.99),
     __metadata("design:type", Number)
 ], DiscountDto.prototype, "price", void 0);

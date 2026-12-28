@@ -22,7 +22,10 @@ import { CreateProductDto } from "../dto/product.dto";
 import { ApiError } from "../utils/api-error";
 import { StockStatus } from "../entities/stock-status.entity";
 import { getDefaultSystemLanguage } from "./system-language.service";
-import { resolveCustomerGroups } from "./customer-group.service";
+import {
+  findDefaultCustomerGroupId,
+  resolveCustomerGroups,
+} from "./customer-group.service";
 import { computeInStock } from "./product-pricing.service";
 
 // Finds a stock status by id or name (any case); null if none matches.
@@ -451,7 +454,14 @@ export const productResponse = (product: Product, admin = false): any => {
       type: row.option?.type ?? row.type,
       required: row.required,
       sortOrder: row.sortOrder,
-      values: row.values,
+      values: row.values.map((value) => {
+        // Existing option values may still contain retired fields in JSONB.
+        const { points, pointsPrefix, ...currentValue } = value as typeof value & {
+          points?: unknown;
+          pointsPrefix?: unknown;
+        };
+        return currentValue;
+      }),
       option: row.option ?? null,
     }));
   for (const key of ["attributes", "options"])
@@ -528,6 +538,29 @@ const replaceRows = async (
   if (removed.length) await repo.delete(removed);
   if (keep.length) await repo.save(keep);
 };
+// A discount replaces the base price, so it must be lower: the per-box
+// wholesalePrice for the "Wholesaler" group, the unit price for any other group.
+// An empty wholesalePrice counts as 0, so it allows no wholesale discount.
+const assertDiscountsBelowPrice = (
+  discounts: Array<{ customerGroupId: string; price: number }>,
+  product: Product,
+  wholesalerGroupId: string | null,
+) => {
+  const tooHigh = discounts.some(
+    (discount) =>
+      Number(discount.price) >=
+      Number(
+        discount.customerGroupId === wholesalerGroupId
+          ? product.wholesalePrice
+          : product.price,
+      ),
+  );
+  if (tooHigh)
+    throw new ApiError(
+      400,
+      "Discount price must be lower than the product price",
+    );
+};
 export const saveProduct = async (
   input: any,
   id?: string,
@@ -545,6 +578,7 @@ export const saveProduct = async (
         })
       : repo.create({ summary: "", images: [], categories: [] });
     if (!product) throw new ApiError(404, "Product not found");
+    const { price: oldPrice, wholesalePrice: oldWholesalePrice } = product;
     for (const key of scalars)
       if (dto[key] !== undefined) (product as any)[key] = dto[key];
     if (dto.title !== undefined) {
@@ -676,6 +710,11 @@ export const saveProduct = async (
         "discount customerGroupId",
         manager,
       );
+      assertDiscountsBelowPrice(
+        dto.discounts,
+        product,
+        await findDefaultCustomerGroupId("wholesaler", manager),
+      );
       await replaceRows(
         manager,
         ProductDiscount,
@@ -687,6 +726,29 @@ export const saveProduct = async (
           dateEnd: row.dateEnd || null,
         }),
       );
+    } else if (id) {
+      // Stored discounts must stay valid when a price changes without them.
+      const priceChanged = Number(product.price) !== Number(oldPrice);
+      const wholesalePriceChanged =
+        Number(product.wholesalePrice) !== Number(oldWholesalePrice);
+      if (priceChanged || wholesalePriceChanged) {
+        const wholesalerGroupId = await findDefaultCustomerGroupId(
+          "wholesaler",
+          manager,
+        );
+        const stored = await manager
+          .getRepository(ProductDiscount)
+          .findBy({ productId: product.id });
+        assertDiscountsBelowPrice(
+          stored.filter((discount) =>
+            discount.customerGroupId === wholesalerGroupId
+              ? wholesalePriceChanged
+              : priceChanged,
+          ),
+          product,
+          wholesalerGroupId,
+        );
+      }
     }
     if (dto.options !== undefined) {
       const masterOptions = await resolveIds(
@@ -738,8 +800,6 @@ export const saveProduct = async (
               subtractStock: true,
               pricePrefix: "+",
               price: 0,
-              pointsPrefix: "+",
-              points: 0,
               weightPrefix: "+",
               weight: 0,
               ...v,

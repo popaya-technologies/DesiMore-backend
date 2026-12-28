@@ -15,8 +15,6 @@ export interface ProductOptionValue {
   subtractStock: boolean;
   pricePrefix: "+" | "-";
   price: number;
-  pointsPrefix: "+" | "-";
-  points: number;
   weightPrefix: "+" | "-";
   weight: number;
 }

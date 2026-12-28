@@ -10,7 +10,7 @@ The API supports all eight tabs in the supplied product form. Source files remai
 - Wholesale price remains **per box**, preserving existing pricing behavior. For 2 boxes at 100 each and 6 units per box: subtotal = 200, total units = 12. The existing 2% wholesale discount then applies.
 - Product attributes reference the global attribute master. The product row stores the selected `attributeId`, rich-text value, ordering, and a compatibility name snapshot.
 - Discount groups are `default` and `wholesaler`. A user's wholesale group is derived from authenticated roles, not a client-supplied group.
-- Option points and weight adjustments are stored and snapshotted. This change does not add a rewards-points account or carrier-rate integration.
+- Option weight adjustments are stored and snapshotted.
 - The stock status is a display label from the stock status table (`stockStatusId`, returned as `stockStatus: { id, name }`); it does not enable backorders. Retail `inStock` is derived from `quantity` (`quantity > 0`); any `inStock` sent by a client is ignored. Use `isActive` to switch a product off. Filter `GET /api/products` with `stockStatusId` (id or name). `subtractStock=false` disables retail quantity limits/deduction; wholesale inventory is always tracked.
 - Availability/discount dates are date-only `YYYY-MM-DD`, evaluated using the UTC calendar date. An omitted availability date means immediately available.
 
@@ -120,11 +120,13 @@ Identical product/option selections merge into one cart line. Different selectio
 
 Active discount rules are matched by customer group and date, then ordered by largest qualifying quantity, lowest priority number, and lowest price. The selected discount is a replacement unit/box price, not a percentage. Option adjustments are added afterward. If no rule matches, retail uses `discountPrice ?? price`; wholesale uses `wholesalePrice`.
 
+Discount limits: `quantity` 1 to 99,999, `priority` 0 to 999, `price` at least 0.01 with up to 2 decimals. A discount for the `Wholesaler` customer group must be lower than `wholesalePrice` (per box); any other group's must be lower than `price`. This is also checked when a product's price changes without `discounts` in the request.
+
 GET cart refreshes valid current prices. If a product has become unavailable, it returns `validationErrors` while allowing the customer to inspect/remove items. Checkout always reloads prices and validates stock. Cart update/removal supports `?type=buy-now` in addition to the regular cart.
 
 Retail shipping remains 50 when the subtotal is at most 500, free above 500. Orders with no shipping-required items have zero shipping. Wholesale retains the existing freight tiers after its 2% discount; nonshipping wholesale requests have zero freight. Tax remains zero.
 
-Orders snapshot option labels and price/points/weight adjustments. Stock is reserved transactionally when a pending retail order or wholesale request is created. Unpaid retail cancellation and wholesale rejection restore recorded stock exactly once. Pending orders retain their reservations until cancelled; no automatic expiry job is introduced. Refunds do not automatically restock returned goods.
+Orders snapshot option labels and price and weight adjustments. Stock is reserved transactionally when a pending retail order or wholesale request is created. Unpaid retail cancellation and wholesale rejection restore recorded stock exactly once. Pending orders retain their reservations until cancelled; no automatic expiry job is introduced. Refunds do not automatically restock returned goods.
 
 Payment checkout now persists the pending order before contacting Authorize.Net, so an external charge cannot exist without an order record. A declined payment returns `orderId`; retry using that ID. Ambiguous gateway outcomes remain `processing` and return HTTP 502 with the order ID for reconciliation. They cannot be automatically retried or cancelled. Retries use the server order total, ignoring the supplied amount. Do not create another checkout for an ambiguous payment.
 
@@ -132,7 +134,7 @@ Wholesale request status transitions: pending â†’ approved/rejected; approved â†
 
 ## Files and downloads
 
-Images: 5 MB per file, maximum 10 per request, JPEG/PNG/WebP/GIF; filenames are unique. Image files continue to be publicly served.
+Images: 5 MB per file, maximum 10 per request, JPEG/PNG/WebP/AVIF; filenames are unique. Image files continue to be publicly served.
 
 Download uploads: PDF/ZIP only, 20 MB, one file. They are stored under `private-downloads` or `DOWNLOAD_DIR` and served through the authenticated content endpoint. Uploaded files are not exposed through the static image route. Registry deletion retains physical files for recovery.
 

@@ -32,13 +32,14 @@ const detectImage = (buffer) => {
     if (buffer.length >= 8 &&
         buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
         return { ext: "png", mimetype: "image/png" };
-    const head = buffer.subarray(0, 6).toString("ascii");
-    if (head === "GIF87a" || head === "GIF89a")
-        return { ext: "gif", mimetype: "image/gif" };
     if (buffer.length >= 12 &&
         buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
         buffer.subarray(8, 12).toString("ascii") === "WEBP")
         return { ext: "webp", mimetype: "image/webp" };
+    if (buffer.length >= 12 &&
+        buffer.subarray(4, 8).toString("ascii") === "ftyp" &&
+        ["avif", "avis"].includes(buffer.subarray(8, 12).toString("ascii")))
+        return { ext: "avif", mimetype: "image/avif" };
     return null;
 };
 // Validate every file first, then write them with an extension that matches
@@ -70,7 +71,7 @@ const saveImages = (files) => __awaiter(void 0, void 0, void 0, function* () {
     }
     return saved;
 });
-const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const allowedTypes = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 const fileFilter = (_req, file, cb) => {
     if (allowedTypes.includes(file.mimetype)) {
         cb(null, true);

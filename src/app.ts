@@ -46,8 +46,9 @@ import productReturnRoutes from "./routes/product-return.routes";
 import recipeRoutes from "./routes/recipe.routes";
 import recipeCategoryRoutes from "./routes/recipe-category.routes";
 import storeRoutes from "./routes/store.routes";
-import systemUserRoutes from "./routes/system-user.routes";
-import systemUserGroupRoutes from "./routes/system-user-group.routes";
+// System users are not in use for now; uncomment to restore.
+// import systemUserRoutes from "./routes/system-user.routes";
+// import systemUserGroupRoutes from "./routes/system-user-group.routes";
 import storeLocationRoutes from "./routes/store-location.routes";
 import systemLanguageRoutes from "./routes/system-language.routes";
 import currencyRoutes from "./routes/currency.routes";
@@ -168,8 +169,9 @@ app.use("/api/product-returns", productReturnRoutes);
 app.use("/api/recipes", recipeRoutes);
 app.use("/api/recipe-categories", recipeCategoryRoutes);
 app.use("/api/stores", storeRoutes);
-app.use("/api/system-users", systemUserRoutes);
-app.use("/api/system-user-groups", systemUserGroupRoutes);
+// System users are not in use for now; uncomment to restore.
+// app.use("/api/system-users", systemUserRoutes);
+// app.use("/api/system-user-groups", systemUserGroupRoutes);
 app.use("/api/store-locations", storeLocationRoutes);
 app.use("/api/system-languages", systemLanguageRoutes);
 app.use("/api/currencies", currencyRoutes);

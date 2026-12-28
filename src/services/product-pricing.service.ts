@@ -161,7 +161,6 @@ export const quoteProduct = (
   if (selected.some((s) => !options.some((o) => o.id === s.optionId)))
     throw new ApiError(400, "Unknown product option");
   let adjustment = 0,
-    points = 0,
     weight = 0;
   const snapshot = [];
   for (const option of options) {
@@ -192,7 +191,6 @@ export const quoteProduct = (
       if (!valid) throw new ApiError(400, "Invalid date/time option");
     }
     let priceDelta = 0,
-      pointsDelta = 0,
       weightDelta = 0;
     const values = ids.map((id) => {
       const value = option.values.find((v) => v.id === id);
@@ -200,21 +198,17 @@ export const quoteProduct = (
       if (!allowOutOfStock && value.subtractStock && quantity > value.quantity)
         throw new ApiError(400, "Insufficient option stock");
       priceDelta += (value.pricePrefix === "-" ? -1 : 1) * Number(value.price);
-      pointsDelta +=
-        (value.pointsPrefix === "-" ? -1 : 1) * Number(value.points);
       weightDelta +=
         (value.weightPrefix === "-" ? -1 : 1) * Number(value.weight);
       return value.value;
     });
     adjustment += priceDelta;
-    points += pointsDelta;
     weight += weightDelta;
     snapshot.push({
       optionId: option.id,
       name: option.name,
       ...(choice ? { valueIds: ids, values } : { text }),
       priceAdjustment: roundMoney(priceDelta),
-      pointsAdjustment: pointsDelta,
       weightAdjustment: roundMoney(weightDelta),
     });
   }
@@ -226,7 +220,6 @@ export const quoteProduct = (
   return {
     price,
     selectedOptions: snapshot,
-    points,
     weight: roundMoney(
       Number(wholesale ? product.wholesaleWeight || 0 : product.weight || 0) +
         weight,
