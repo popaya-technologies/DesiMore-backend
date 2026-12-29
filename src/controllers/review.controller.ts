@@ -11,6 +11,7 @@ import {
   UpdateMyReviewDto,
   UpdateReviewDto,
 } from "../dto/review.dto";
+import { hasBadWords, stripHtml } from "../utils/review-content";
 
 // Fields only the review's creator may change. Anyone else with admin review
 // access may only toggle isActive.
@@ -18,6 +19,21 @@ const AUTHOR_ONLY_FIELDS = ["author", "title", "text", "rating", "dateAdded"] as
 
 const reviewRepository = AppDataSource.getRepository(Review);
 const productRepository = AppDataSource.getRepository(Product);
+
+// Strips HTML from a shopper's title and text in place. Returns why the review
+// cannot be saved, or null when it is fine.
+const cleanShopperReview = (dto: { title?: string; text?: string }): string | null => {
+  for (const field of ["title", "text"] as const) {
+    const value = dto[field];
+    if (typeof value !== "string") continue;
+    const cleaned = stripHtml(value);
+    if (!cleaned) return `Review ${field} cannot be empty`;
+    if (hasBadWords(cleaned))
+      return `Your review ${field} contains inappropriate language. Please reword it and try again.`;
+    dto[field] = cleaned;
+  }
+  return null;
+};
 
 export class ReviewController {
   static async createReview(
@@ -110,6 +126,12 @@ export class ReviewController {
       const errors = await validate(dto);
       if (errors.length > 0) {
         res.status(400).json({ message: "Please complete all required review fields", errors });
+        return;
+      }
+
+      const contentError = cleanShopperReview(dto);
+      if (contentError) {
+        res.status(400).json({ message: contentError });
         return;
       }
 
@@ -404,6 +426,12 @@ export class ReviewController {
       const errors = await validate(dto);
       if (errors.length > 0) {
         res.status(400).json({ errors });
+        return;
+      }
+
+      const contentError = cleanShopperReview(dto);
+      if (contentError) {
+        res.status(400).json({ message: contentError });
         return;
       }
 

@@ -11,6 +11,8 @@ import {
   Min,
 } from "class-validator";
 
+import { REVIEW_TEXT_MAX_LENGTH } from "../utils/review-content";
+
 export class CreateReviewDto {
   @IsString()
   @IsNotEmpty()
@@ -85,6 +87,7 @@ export class SubmitProductReviewDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(REVIEW_TEXT_MAX_LENGTH)
   text!: string;
 
   @IsInt()
@@ -103,6 +106,7 @@ export class UpdateMyReviewDto {
 
   @IsString()
   @IsNotEmpty()
+  @MaxLength(REVIEW_TEXT_MAX_LENGTH)
   @IsOptional()
   text?: string;
 

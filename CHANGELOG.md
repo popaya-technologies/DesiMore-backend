@@ -2,6 +2,20 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-29
+
+### Added
+
+- Reviews submitted or edited by shoppers (`POST /api/reviews/product/:productId`,
+  `PUT /api/reviews/mine/:id`) are rejected with 400 and a `message` when the title
+  or text contains bad words in English, Hinglish or Hindi (new `obscenity`
+  dependency). Existing reviews and reviews entered by admins are not checked.
+
+### Changed
+
+- HTML is stripped from the title and text of shopper reviews, and the text is
+  limited to 2000 characters (400 above that).
+
 ## 2026-12-28
 
 Run migration `AddUserSessions1793059200000` before starting this version;
