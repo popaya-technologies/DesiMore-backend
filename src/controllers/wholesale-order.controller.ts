@@ -2,8 +2,11 @@ import { Request, Response } from "express";
 import {
   createWholesaleRequest,
   changeWholesaleStatus,
+  getWholesaleStock,
 } from "../services/wholesale-order.service";
-import { respondError } from "../utils/api-error";
+import { ApiError, respondError } from "../utils/api-error";
+import { isWholesaler } from "../services/product-pricing.service";
+import { isShopper } from "../middlewares/rbac.middleware";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { AppDataSource } from "../data-source";
@@ -71,7 +74,6 @@ const formatWholesaleRequestResponse = (
   const normalizedItems = items.map((item) => ({
     ...item,
     wholesalePrice: toNumber(item.wholesalePrice),
-    // effectivePricePerCarton is no longer exposed
     total: toNumber(item.total),
   }));
 
@@ -89,6 +91,8 @@ const formatWholesaleRequestResponse = (
 export const WholesaleOrderController = {
   createWholesaleOrderRequest: async (req: Request, res: Response) => {
     try {
+      if (!isWholesaler(req.user))
+        throw new ApiError(403, "Only wholesalers can place wholesale orders");
       res
         .status(201)
         .json(
@@ -205,7 +209,8 @@ export const WholesaleOrderController = {
       }
 
       const canReadAll =
-        req.user.userRole === "su" || !!getPermission(req, "read-all");
+        req.user.userRole === "su" ||
+        (!isShopper(req.user) && !!getPermission(req, "read-all"));
       const canReadOwn =
         !!getPermission(req, "read") && request.userId === req.user.id;
 
@@ -214,7 +219,10 @@ export const WholesaleOrderController = {
         return;
       }
 
-      res.status(200).json(formatWholesaleRequestResponse(request));
+      res.status(200).json({
+        ...formatWholesaleRequestResponse(request),
+        ...(canReadAll ? { stock: await getWholesaleStock(id) } : {}),
+      });
     } catch (error) {
       console.error("Get wholesale request error:", error);
       res.status(500).json({ message: "Internal server error" });
@@ -244,6 +252,7 @@ export const WholesaleOrderController = {
         id,
         updateDto.status,
         updateDto.adminNotes,
+        updateDto.incrementStock,
       );
       res.json(formatWholesaleRequestResponse(request));
     } catch (error) {

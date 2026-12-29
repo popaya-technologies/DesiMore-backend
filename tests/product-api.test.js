@@ -689,50 +689,204 @@ test("minimum quantities, availability, unlimited stock and Buy Now", async () =
     "0",
   );
 });
-test("wholesale stock is independent; requests snapshot boxes and restore rejected stock", async () => {
+const stockOf = async (id) =>
+  (await db.getRepository(Product).findOneBy({ id })).wholesaleQuantity;
+const addWholesale = (body, cookie = wholesaleCookie) =>
+  call("post", "/api/cart/items", cookie).send(body);
+const placeWholesale = async (...lines) => {
+  await call("delete", "/api/cart", wholesaleCookie);
+  for (const line of lines) {
+    const added = await addWholesale(line);
+    assert.equal(added.status, 200, JSON.stringify(added.body));
+  }
+  const order = await call("post", "/api/wholesale-orders", wholesaleCookie).send({
+    shippingAddress: address,
+  });
+  assert.equal(order.status, 201, JSON.stringify(order.body));
+  return order.body;
+};
+const setWholesale = (id, body, cookie = adminCookie) =>
+  call("patch", "/api/wholesale-orders/" + id + "/status", cookie).send(body);
+test("wholesale requests ignore stock until approval, and rejection returns it", async () => {
   const product = await create({
     quantity: 0,
-    wholesaleQuantity: 8,
+    wholesaleQuantity: 4,
     wholesaleRequiresShipping: false,
     wholesaleMinimumQuantity: 2,
   });
-  assert.equal(
-    (
-      await call("post", "/api/cart/items", wholesaleCookie).send({
-        productId: product.id,
-        quantity: 1,
-      })
-    ).status,
-    400,
-  );
-  const added = await call("post", "/api/cart/items", wholesaleCookie).send({
-    productId: product.id,
-    quantity: 2,
-  });
-  assert.equal(added.status, 200, JSON.stringify(added.body));
-  const order = await call(
-    "post",
-    "/api/wholesale-orders",
-    wholesaleCookie,
-  ).send({ shippingAddress: address });
-  assert.equal(order.status, 201, JSON.stringify(order.body));
-  assert.equal(order.body.items[0].totalUnits, 12);
-  assert.equal(Number(order.body.total), 196);
-  assert.equal(
-    (await db.getRepository(Product).findOneBy({ id: product.id }))
-      .wholesaleQuantity,
-    6,
-  );
-  const rejected = await call(
-    "patch",
-    "/api/wholesale-orders/" + order.body.id + "/status",
-  ).send({ status: "rejected" });
+  const tooFew = await addWholesale({ productId: product.id, quantity: 1 });
+  assert.equal(tooFew.status, 400);
+  const order = await placeWholesale({ productId: product.id, quantity: 10 });
+  assert.equal(order.items[0].totalUnits, 60);
+  assert.equal(Number(order.total), 980);
+  assert.equal(await stockOf(product.id), 4);
+
+  const path = "/api/wholesale-orders/" + order.id;
+  const [line] = (await call("get", path)).body.stock;
+  assert.deepEqual([line.needed, line.available, line.short], [10, 4, 6]);
+  assert.ok(!("stock" in (await call("get", path, wholesaleCookie)).body));
+
+  const short = await setWholesale(order.id, { status: "approved" });
+  assert.equal(short.status, 409, JSON.stringify(short.body));
+  assert.equal(short.body.errors.code, "INSUFFICIENT_STOCK");
+  assert.equal(short.body.errors.stock[0].short, 6);
+  assert.equal(await stockOf(product.id), 4);
+  assert.equal((await call("get", path)).body.status, "pending");
+
+  const approved = await setWholesale(order.id, { status: "approved", incrementStock: true });
+  assert.equal(approved.status, 200, JSON.stringify(approved.body));
+  assert.equal(await stockOf(product.id), 0);
+  assert.equal((await call("get", path)).body.stock, null);
+
+  assert.equal((await setWholesale(order.id, { status: "processing" })).status, 200);
+  assert.equal((await setWholesale(order.id, { status: "approved" })).status, 400);
+  assert.equal((await setWholesale(order.id, { status: "rejected" })).status, 400);
+  assert.equal((await setWholesale(order.id, { status: "rejected", adminNotes: " " })).status, 400);
+  assert.equal(await stockOf(product.id), 0);
+  const rejected = await setWholesale(order.id, { status: "rejected", adminNotes: "Not enough quantity" });
   assert.equal(rejected.status, 200, JSON.stringify(rejected.body));
-  assert.equal(
-    (await db.getRepository(Product).findOneBy({ id: product.id }))
-      .wholesaleQuantity,
-    8,
+  assert.equal(await stockOf(product.id), 10);
+  assert.equal((await call("get", path, wholesaleCookie)).body.adminNotes, "Not enough quantity");
+  assert.equal((await setWholesale(order.id, { status: "approved" })).status, 400);
+});
+test("wholesale approval adds up lines and option stock, and deducts once", async () => {
+  const [premium, basic] = ["Premium", "Basic"].map((name) =>
+    finishOption.values.find((value) => value.name === name),
   );
+  const product = await create({
+    wholesaleQuantity: 5,
+    options: [{
+      optionId: finishOption.id, name: "Finish", type: "checkbox", required: true,
+      values: [
+        { optionValueId: premium.id, value: "Premium", quantity: 1, subtractStock: true, price: 0 },
+        { optionValueId: basic.id, value: "Basic", quantity: 50, subtractStock: true, price: 0 },
+      ],
+    }],
+  });
+  const option = product.options[0];
+  const pick = (name) => ({
+    productId: product.id,
+    quantity: 3,
+    selectedOptions: [{ optionId: option.id, valueIds: [option.values.find((v) => v.value === name).id] }],
+  });
+  const order = await placeWholesale(pick("Premium"), pick("Basic"));
+  const { stock } = (await call("get", "/api/wholesale-orders/" + order.id)).body;
+  assert.deepEqual(
+    stock.map((l) => [l.option?.value ?? null, l.needed, l.available, l.short]).sort(),
+    [[null, 6, 5, 1], ["Premium", 3, 1, 2], ["Basic", 3, 50, 0]].sort(),
+  );
+  const both = await Promise.all([1, 2].map(() =>
+    setWholesale(order.id, { status: "approved", incrementStock: true })));
+  assert.deepEqual(both.map((r) => r.status), [200, 200]);
+  assert.equal(await stockOf(product.id), 0);
+  const left = async () => Object.fromEntries(
+    (await call("get", "/api/products/" + product.id + "/edit")).body.options[0].values.map((v) => [v.value, v.quantity]));
+  assert.deepEqual(await left(), { Premium: 0, Basic: 47 });
+  await setWholesale(order.id, { status: "rejected", adminNotes: "No" });
+  assert.equal(await stockOf(product.id), 6);
+  assert.deepEqual(await left(), { Premium: 3, Basic: 50 });
+});
+test("requests that already hold stock are not deducted again; deleted products cannot be approved", async () => {
+  const product = await create({ wholesaleQuantity: 8 });
+  const held = await placeWholesale({ productId: product.id, quantity: 2 });
+  await db.query('UPDATE wholesale_order_requests SET "inventoryReservations" = $1 WHERE id = $2', [
+    JSON.stringify([{ productId: product.id, quantity: 2, wholesale: true, productDeducted: true, optionValueIds: [] }]),
+    held.id,
+  ]);
+  assert.equal((await setWholesale(held.id, { status: "approved" })).status, 200);
+  assert.equal(await stockOf(product.id), 8);
+  assert.equal((await setWholesale(held.id, { status: "delivered" })).status, 200);
+
+  const gone = await placeWholesale({ productId: product.id, quantity: 2 });
+  assert.equal((await call("delete", "/api/products/" + product.id)).status, 200);
+  const refused = await setWholesale(gone.id, { status: "approved", incrementStock: true });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.errors.code, "PRODUCT_DELETED");
+  assert.equal((await setWholesale(gone.id, { status: "rejected", adminNotes: "Discontinued" })).status, 200);
+});
+test("wholesale and retail ordering are separate, and only staff manage requests", async () => {
+  // Even with these permissions a wholesaler is not staff.
+  const role = await db.getRepository(Role).findOneBy({ name: "wholesaler" });
+  for (const action of ["read-all", "update-status"]) {
+    const permission = await db.getRepository(Permission).save({
+      name: action + "-wholesale", resource: "wholesale-order-request", action,
+    });
+    await db.getRepository(RolePermission).save({ roleId: role.id, permissionId: permission.id });
+  }
+  const product = await create();
+  const order = await placeWholesale({ productId: product.id, quantity: 1 });
+  assert.equal((await call("get", "/api/wholesale-orders", wholesaleCookie)).status, 403);
+  assert.equal((await setWholesale(order.id, { status: "approved" }, wholesaleCookie)).status, 403);
+  assert.equal((await call("get", "/api/wholesale-orders")).status, 200);
+
+  await addWholesale({ productId: product.id, quantity: 1 });
+  const checkout = { shippingAddress: address, paymentMethod: "credit_card" };
+  for (const [path, body] of [
+    ["/api/orders", checkout],
+    ["/api/payments/process", { ...checkout, cardNumber: "4111111111111111", expirationDate: "1230", cardCode: "123" }],
+    ["/api/coupons/apply", { code: "ANY" }],
+  ]) {
+    const denied = await call("post", path, wholesaleCookie).send(body);
+    assert.equal(denied.status, 403, path + " " + JSON.stringify(denied.body));
+  }
+  // A super admin has the permission but is not a wholesaler.
+  assert.equal((await call("post", "/api/wholesale-orders").send({ shippingAddress: address })).status, 403);
+});
+test("one bad cart item does not block the others, but blocks checkout", async () => {
+  await call("delete", "/api/cart", wholesaleCookie);
+  const bad = await create();
+  const good = await create();
+  await addWholesale({ productId: bad.id, quantity: 1 });
+  await call("patch", "/api/products/" + bad.id).send({ isActive: false });
+  const added = await addWholesale({ productId: good.id, quantity: 1 });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
+  const item = added.body.items.find((i) => i.productId === good.id);
+  assert.equal((await call("put", "/api/cart/items/" + item.id, wholesaleCookie).send({ quantity: 2 })).status, 200);
+  const cart = await call("get", "/api/cart", wholesaleCookie);
+  assert.deepEqual(cart.body.validationErrors, [bad.title + ": Product is unavailable"]);
+  const blocked = await call("post", "/api/wholesale-orders", wholesaleCookie).send({ shippingAddress: address });
+  assert.equal(blocked.status, 400);
+  assert.match(blocked.body.message, new RegExp(bad.title));
+  await call("delete", "/api/cart", wholesaleCookie);
+});
+test("wholesalers see only wholesale products, wholesale prices and no stock", async () => {
+  const tag = "Trade" + randomUUID().slice(0, 8);
+  const cheap = await create({ title: tag + " A", price: 90, wholesalePrice: 100, wholesaleQuantity: 0, quantity: 0,
+    discounts: [{ customerGroupId: wholesalerGroup.id, quantity: 2, priority: 0, price: 80 }] });
+  const dear = await create({ title: tag + " B", price: 10, wholesalePrice: 900 });
+  const none = await create({ title: tag + " C", wholesalePrice: undefined });
+  const zero = await create({ title: tag + " D", wholesalePrice: 0 });
+  const list = async (query, cookie = wholesaleCookie) => {
+    const response = await call("get", "/api/products?search=" + tag + query, cookie);
+    assert.equal(response.status, 200, JSON.stringify(response.body));
+    return response.body;
+  };
+  const listed = await list("&sort=price_asc&inStock=false");
+  assert.deepEqual(listed.data.map((p) => p.id), [cheap.id, dear.id]);
+  assert.equal(listed.data[0].discounts.length, 1);
+  for (const product of listed.data) {
+    assert.equal(product.inStock, true);
+    for (const key of ["quantity", "wholesaleQuantity", "stockStatus", "stockStatusId"])
+      assert.ok(!(key in product), key);
+  }
+  assert.deepEqual((await list("&minPrice=500")).data.map((p) => p.id), [dear.id]);
+  assert.ok(listed.meta.maximumPrice >= 900);
+  assert.equal((await list("", customerCookie)).meta.total, 4);
+  for (const hidden of [none, zero]) {
+    assert.equal((await call("get", "/api/products/" + hidden.id, wholesaleCookie)).status, 404);
+    assert.equal((await addWholesale({ productId: hidden.id, quantity: 1 })).status, 400);
+  }
+  for (const path of ["search?search=" + tag, "categories/id/" + category.id + "?limit=500", "categories/test-category/products?limit=500"]) {
+    const { status, body } = await call("get", "/api/products/" + path, wholesaleCookie);
+    assert.equal(status, 200, path);
+    const ids = body.data.map((p) => p.id);
+    assert.ok(ids.includes(cheap.id) && !ids.includes(none.id) && !ids.includes(zero.id), path);
+  }
+  assert.equal((await call("get", "/api/products/" + cheap.id + "/related", wholesaleCookie)).status, 200);
+});
+test("the legacy box quantity is ignored when the box size is sent", async () => {
+  const product = await create({ boxQuantity: 12, wholesaleOrderQuantity: "1" });
+  assert.equal(product.unitsPerCarton, 12);
 });
 test("concurrent checkouts cannot oversell", async () => {
   await call("delete", "/api/cart", customerCookie);

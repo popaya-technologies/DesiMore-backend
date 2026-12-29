@@ -16,6 +16,7 @@
     "test:tax-classes": "node --test --test-isolation=none -r ts-node/register tests/tax-class-api.test.js",
     "test:return-statuses": "node --test --test-isolation=none -r ts-node/register tests/return-status-api.test.js",
     "test:customer-groups": "node --test --test-isolation=none -r ts-node/register tests/customer-group-api.test.js",
+    "test:guest-orders": "node --test --test-isolation=none -r ts-node/register tests/guest-order-api.test.js",
     "test:cancelled-orders": "node --test --test-isolation=none -r ts-node/register tests/cancelled-order-api.test.js",
     "test:products": "node --test --test-isolation=none -r ts-node/register tests/product-api.test.js",
     "test:mail": "node --test --test-isolation=none -r ts-node/register tests/mail-api.test.js",

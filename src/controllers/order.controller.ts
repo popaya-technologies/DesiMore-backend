@@ -14,13 +14,13 @@ import {
 } from "../dto/order.dto";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
-import { Between, ILike, In } from "typeorm";
+import { Between, ILike, In, IsNull, Not, Raw } from "typeorm";
 import { OrderHistory } from "../entities/cancelled-order.entity";
 import { sendEmail } from "../utils/email";
 
 const orderRepository = AppDataSource.getRepository(Order);
 
-const actorDetails = (user: any) => ({
+export const actorDetails = (user: any) => ({
   createdBy: user?.id ?? null,
   createdByName:
     [user?.firstName ?? user?.firstname, user?.lastName ?? user?.lastname]
@@ -43,6 +43,15 @@ async function notifyStatusChange(order: Order, statusName: string, comment: str
     html: `<p>Your order <strong>${escapeHtml(order.orderNumber)}</strong> status is now ${escapeHtml(statusName)}.</p>${comment ? `<p>${escapeHtml(comment).replace(/\n/g, "<br>")}</p>` : ""}`,
   });
 }
+
+// Matches the name, email or phone inside an order's address column.
+const addressMatches = (search: string) =>
+  Raw(
+    (column) =>
+      `(CONCAT_WS(' ', ${column} ->> 'firstName', ${column} ->> 'lastName') ILIKE :search
+        OR ${column} ->> 'email' ILIKE :search OR ${column} ->> 'phone' ILIKE :search)`,
+    { search },
+  );
 
 const buildDateRange = (from?: any, to?: any) => {
   if (!from && !to) return undefined;
@@ -80,7 +89,7 @@ export const OrderController = {
   // Admin: Get all users' orders
   adminGetAllOrders: async (req: Request, res: Response) => {
     try {
-      const { page = 1, limit = 10, status, from, to, search: q } = req.query;
+      const { page = 1, limit = 10, status, from, to, search: q, guest } = req.query;
 
       const currentPage = Math.max(parseInt(page as string, 10) || 1, 1);
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
@@ -102,12 +111,21 @@ export const OrderController = {
       if (dateRange) {
         where.createdAt = dateRange;
       }
-      if (typeof q === "string" && q.trim()) {
-        where.orderNumber = ILike(`%${q.trim()}%`);
-      }
+      // Guest orders are the orders without a user.
+      if (guest === "true") where.userId = IsNull();
+      else if (guest === "false") where.userId = Not(IsNull());
+
+      const search =
+        typeof q === "string" && q.trim() ? `%${q.trim()}%` : null;
 
       const [orders, total] = await orderRepository.findAndCount({
-        where,
+        where: search
+          ? [
+              { ...where, orderNumber: ILike(search) },
+              { ...where, billingAddress: addressMatches(search) },
+              { ...where, shippingAddress: addressMatches(search) },
+            ]
+          : where,
         relations: ["items", "user"],
         order: { createdAt: "DESC" },
         skip,

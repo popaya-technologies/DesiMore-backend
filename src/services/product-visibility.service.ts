@@ -1,9 +1,10 @@
 import { AppDataSource } from "../data-source";
 import { findDefaultCustomerGroupId } from "./customer-group.service";
-import { isWholesaler } from "./product-pricing.service";
+import { isSoldWholesale, isWholesaler } from "./product-pricing.service";
 
 // Products as a shopper or guest may see them: wholesale fields only for
 // wholesalers, and only the discounts of the viewer's own customer group.
+// Wholesalers get no stock amounts: an admin checks stock when approving.
 // Returns copies, so entities that are still being saved are not changed.
 export const productsForShopper = async (
   user: any,
@@ -21,7 +22,7 @@ export const productsForShopper = async (
   return products.map((product) => {
     if (!product) return product;
     const visible = wholesaler
-      ? { ...product }
+      ? withoutStockFields(product)
       : withoutWholesaleFields(product);
     if (visible.discounts)
       visible.discounts = visible.discounts.filter(
@@ -30,6 +31,27 @@ export const productsForShopper = async (
     return visible;
   });
 };
+
+const withoutStockFields = ({
+  quantity,
+  wholesaleQuantity,
+  stockStatus,
+  stockStatusId,
+  ...product
+}: any): any => ({
+  ...product,
+  inStock: isSoldWholesale(product),
+  ...(product.options
+    ? {
+        options: product.options.map((option: any) => ({
+          ...option,
+          values: option.values.map(
+            ({ quantity, subtractStock, ...value }: any) => value,
+          ),
+        })),
+      }
+    : {}),
+});
 
 const withoutWholesaleFields = (source: any): any =>
   Object.fromEntries(

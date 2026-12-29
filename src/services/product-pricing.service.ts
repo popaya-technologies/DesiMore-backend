@@ -11,6 +11,11 @@ export const isWholesaler = (user: any) =>
   user?.userRole === "wholesaler" ||
   user?.roles?.some((r) => r.name === "wholesaler");
 
+// A product is sold wholesale only when it has a wholesale price above 0.
+export const isSoldWholesale = (
+  product: Pick<Product, "wholesalePrice"> | null | undefined,
+) => Number(product?.wholesalePrice) > 0;
+
 // Which channel a cart is priced in, and which customer group's discounts apply.
 export interface PricingContext {
   wholesale: boolean;
@@ -18,7 +23,8 @@ export interface PricingContext {
   customerGroupId: string | null;
   // Group whose discounts apply to the cart's wholesale summary.
   wholesaleGroupId: string | null;
-  // Store "stockCheckout" setting: retail orders may exceed available stock.
+  // Skips stock checks. Always true for wholesale, where an admin checks stock
+  // when approving the request; for retail it is the store "stockCheckout" setting.
   allowOutOfStockCheckout: boolean;
 }
 
@@ -58,9 +64,8 @@ export const resolvePricingContext = async (
     wholesaleGroupId: wholesale
       ? ownGroupId
       : await findDefaultCustomerGroupId("wholesaler", manager),
-    // Wholesale stock is always enforced.
     allowOutOfStockCheckout:
-      !wholesale && (await loadStoreStockSettings(manager)).stockCheckout,
+      wholesale || (await loadStoreStockSettings(manager)).stockCheckout,
   };
 };
 
@@ -112,11 +117,9 @@ export const effectivePrice = (
           ? product.wholesalePrice
           : (product.discountPrice ?? product.price),
       );
-  if (
-    !Number.isFinite(price) ||
-    price < 0 ||
-    (wholesale && product.wholesalePrice == null)
-  )
+  if (wholesale && !isSoldWholesale(product))
+    throw new ApiError(400, "Product is not available for wholesale");
+  if (!Number.isFinite(price) || price < 0)
     throw new ApiError(400, "Invalid product price");
   return price;
 };
@@ -141,20 +144,16 @@ export const quoteProduct = (
     1;
   if (!Number.isInteger(quantity) || quantity < minimum)
     throw new ApiError(400, "Minimum quantity is " + minimum);
-  if (!wholesale && !allowOutOfStock && !computeInStock(product))
-    throw new ApiError(400, "Product is out of stock");
-  const available = Number(
-    wholesale ? product.wholesaleQuantity : product.quantity,
-  );
-  if (
-    !allowOutOfStock &&
-    (wholesale || product.subtractStock !== false) &&
-    (!Number.isFinite(available) || quantity > available)
-  )
-    throw new ApiError(
-      400,
-      "Insufficient " + (wholesale ? "wholesale " : "") + "stock",
-    );
+  if (!allowOutOfStock) {
+    if (!computeInStock(product))
+      throw new ApiError(400, "Product is out of stock");
+    const available = Number(product.quantity);
+    if (
+      product.subtractStock !== false &&
+      (!Number.isFinite(available) || quantity > available)
+    )
+      throw new ApiError(400, "Insufficient stock");
+  }
   const options = product.options || [];
   if (new Set(selected.map((s) => s.optionId)).size !== selected.length)
     throw new ApiError(400, "Duplicate option selection");

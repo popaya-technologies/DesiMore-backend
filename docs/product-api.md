@@ -6,12 +6,13 @@ The API supports all eight tabs in the supplied product form. Source files remai
 
 - Manufacturer uses the existing Brand entity and `/api/brands`.
 - `wholesaleQuantity` is available wholesale stock, independent of retail `quantity`. Wholesale stock and order quantities are measured in **boxes**, consistent with the existing requested-boxes workflow.
-- `boxQuantity` is units per box. It aliases `unitsPerCarton`. The legacy `wholesaleOrderQuantity` remains a packaging alias; it is never wholesale stock.
+- `boxQuantity` is units per box. It aliases `unitsPerCarton`. The legacy `wholesaleOrderQuantity` is used only when it is sent alone; it is ignored when `boxQuantity` or `unitsPerCarton` is sent. It is never wholesale stock.
 - Wholesale price remains **per box**, preserving existing pricing behavior. For 2 boxes at 100 each and 6 units per box: subtotal = 200, total units = 12. The existing 2% wholesale discount then applies.
 - Product attributes reference the global attribute master. The product row stores the selected `attributeId`, rich-text value, ordering, and a compatibility name snapshot.
 - Discount groups are `default` and `wholesaler`. A user's wholesale group is derived from authenticated roles, not a client-supplied group.
 - Option weight adjustments are stored and snapshotted.
-- The stock status is a display label from the stock status table (`stockStatusId`, returned as `stockStatus: { id, name }`); it does not enable backorders. Retail `inStock` is derived from `quantity` (`quantity > 0`); any `inStock` sent by a client is ignored. Use `isActive` to switch a product off. Filter `GET /api/products` with `stockStatusId` (id or name). `subtractStock=false` disables retail quantity limits/deduction; wholesale inventory is always tracked.
+- The stock status is a display label from the stock status table (`stockStatusId`, returned as `stockStatus: { id, name }`); it does not enable backorders. Retail `inStock` is derived from `quantity` (`quantity > 0`); any `inStock` sent by a client is ignored. Use `isActive` to switch a product off. Filter `GET /api/products` with `stockStatusId` (id or name). `subtractStock=false` disables retail quantity limits/deduction. Wholesale stock is checked only when an admin approves a request.
+- A product is sold wholesale only when `wholesalePrice` is above 0. Wholesalers browsing the store do not see other products, always get `inStock: true` for the rest, and get no stock amounts or stock status. `minPrice`, `maxPrice`, price sorting and `meta.maximumPrice` use `wholesalePrice` for them, and `inStock` and `stockStatusId` filters are ignored.
 - Availability/discount dates are date-only `YYYY-MM-DD`, evaluated using the UTC calendar date. An omitted availability date means immediately available.
 
 ## Endpoints
@@ -122,15 +123,58 @@ Active discount rules are matched by customer group and date, then ordered by la
 
 Discount limits: `quantity` 1 to 99,999, `priority` 0 to 999, `price` at least 0.01 with up to 2 decimals. A discount for the `Wholesaler` customer group must be lower than `wholesalePrice` (per box); any other group's must be lower than `price`. This is also checked when a product's price changes without `discounts` in the request.
 
-GET cart refreshes valid current prices. If a product has become unavailable, it returns `validationErrors` while allowing the customer to inspect/remove items. Checkout always reloads prices and validates stock. Cart update/removal supports `?type=buy-now` in addition to the regular cart.
+GET cart refreshes valid current prices. `validationErrors` lists every problem as `Product title: reason`. An unavailable item does not block adding or changing other items, but checkout returns 400 until it is fixed or removed. Checkout always reloads prices and validates stock. Cart update/removal supports `?type=buy-now` in addition to the regular cart.
 
 Retail shipping remains 50 when the subtotal is at most 500, free above 500. Orders with no shipping-required items have zero shipping. Wholesale retains the existing freight tiers after its 2% discount; nonshipping wholesale requests have zero freight. Tax remains zero.
 
-Orders snapshot option labels and price and weight adjustments. Stock is reserved transactionally when a pending retail order or wholesale request is created. Unpaid retail cancellation and wholesale rejection restore recorded stock exactly once. Pending orders retain their reservations until cancelled; no automatic expiry job is introduced. Refunds do not automatically restock returned goods.
+Orders snapshot option labels and price and weight adjustments. Stock is reserved transactionally when a pending retail order is created or a wholesale request is approved. Unpaid retail cancellation and wholesale rejection restore recorded stock exactly once. Pending orders retain their reservations until cancelled; no automatic expiry job is introduced. Refunds do not automatically restock returned goods.
 
 Payment checkout now persists the pending order before contacting Authorize.Net, so an external charge cannot exist without an order record. A declined payment returns `orderId`; retry using that ID. Ambiguous gateway outcomes remain `processing` and return HTTP 502 with the order ID for reconciliation. They cannot be automatically retried or cancelled. Retries use the server order total, ignoring the supplied amount. Do not create another checkout for an ambiguous payment.
 
-Wholesale request status transitions: pending → approved/rejected; approved → delivered/rejected. Rejected/delivered requests cannot be reopened. The status route now matches the existing seeded `update-status` permission.
+### Wholesale requests
+
+Only wholesalers can place requests (`POST /api/wholesale-orders`). There is no payment and no stock check; minimum boxes, availability date, options and price are still checked. Wholesalers get 403 from retail checkout, coupons and gift vouchers.
+
+| From | To | Stock |
+|---|---|---|
+| `pending` | `approved`, `rejected` | Taken on approval |
+| `approved` | `processing`, `delivered`, `rejected` | Returned on rejection |
+| `processing` | `delivered`, `rejected` | Returned on rejection |
+| `rejected`, `delivered` | None | None |
+
+`PATCH /api/wholesale-orders/:id/status` is for staff with `update-status`:
+
+```json
+{ "status": "approved", "adminNotes": "Optional", "incrementStock": false }
+```
+
+- `adminNotes` is required when rejecting. The wholesaler can read it.
+- Approving without enough stock changes nothing and returns 409:
+
+```json
+{
+  "message": "Not enough wholesale stock to approve",
+  "errors": {
+    "code": "INSUFFICIENT_STOCK",
+    "stock": [
+      {
+        "productId": "PRODUCT_UUID",
+        "productName": "Basmati Rice",
+        "option": null,
+        "needed": 10,
+        "available": 4,
+        "short": 6,
+        "deleted": false
+      }
+    ]
+  }
+}
+```
+
+- Sending it again with `incrementStock: true` adds the boxes missing at that moment, then takes all needed boxes. Rejecting later returns all of them.
+- `stock` has one row per product, plus one per selected option value that tracks its own stock (`option: { id, name, valueId, value }`).
+- A request with a deleted product returns 409 with code `PRODUCT_DELETED` and can only be rejected.
+- `GET /api/wholesale-orders/:id` returns the same `stock` rows to staff while the request is pending, and `stock: null` once stock is taken or the request is closed.
 
 ## Files and downloads
 
@@ -154,7 +198,7 @@ Run that SQL before deploying code that sends `attributeId`.
 
 Migration: `1790035200000-ExpandProductForm`.
 
-It adds the product fields and related tables, image backfill, download registry, option snapshots, and inventory reservation records. Legacy image order and packaging values are preserved. Existing products receive **zero wholesale stock** because no reliable independent wholesale-stock value previously existed; populate `wholesaleQuantity` before accepting new wholesale requests.
+It adds the product fields and related tables, image backfill, download registry, option snapshots, and inventory reservation records. Legacy image order and packaging values are preserved. Existing products receive **zero wholesale stock** because no reliable independent wholesale-stock value previously existed; fill in `wholesaleQuantity`, or add the missing boxes when approving a request.
 
 The repository already assumes an existing database and does not include a complete initial-schema migration. Verify that earlier migrations are recorded/applied on the intended database. This implementation was tested on a separate local database; the application's configured database has not been migrated.
 

@@ -4,17 +4,66 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 
 ## 2026-12-29
 
+Run migration `AllowGuestOrders1793145600000` before creating guest orders.
+
 ### Added
 
+- Staff can create an order for a guest without an account with
+  `POST /api/guest-orders` (needs `order:create`), for hand-over or delivery.
+  Prices, tax, shipping and discount are entered by the admin; retail stock is
+  checked and reduced. Payment is only recorded, never charged. See
+  `docs/guest-order-api.md`.
+- Guest orders have `userId: null` (`orders.userId` is now nullable).
+  `GET /api/orders/admin` accepts `guest=true` or `guest=false`.
 - Reviews submitted or edited by shoppers (`POST /api/reviews/product/:productId`,
   `PUT /api/reviews/mine/:id`) are rejected with 400 and a `message` when the title
   or text contains bad words in English, Hinglish or Hindi (new `obscenity`
   dependency). Existing reviews and reviews entered by admins are not checked.
+- Wholesale requests have a `processing` status between `approved` and
+  `delivered`. It is optional.
+- `GET /api/wholesale-orders/:id` gives staff a `stock` list for a pending request:
+  boxes needed, available and short per product and option.
+- `PATCH /api/wholesale-orders/:id/status` accepts `incrementStock`. Approving
+  without enough stock returns 409 `INSUFFICIENT_STOCK` with the shortages; with
+  `incrementStock: true` the missing boxes are added and the request is approved.
 
 ### Changed
 
+- `search` on `GET /api/orders/admin` also matches the name, email and phone on
+  the order's billing and shipping address, not only the order number.
+- `search` and `customer` on `GET /api/cancelled-orders` also match the billing
+  name and email, so cancelled guest orders can be found.
 - HTML is stripped from the title and text of shopper reviews, and the text is
   limited to 2000 characters (400 above that).
+- Wholesalers can place requests and fill their cart without any stock check.
+  Wholesale stock is taken when a request is approved, no longer when it is
+  placed, and returned when it is rejected. Pending requests that already took
+  stock are not deducted again. No migration is needed.
+- Rejecting a wholesale request requires `adminNotes` (400 without it).
+- Only wholesalers can use `POST /api/wholesale-orders` (403 for others).
+  Wholesalers get 403 from `POST /api/orders`, new checkouts on
+  `POST /api/payments/process`, and applying coupons or gift vouchers. Their
+  `POST /api/tax/quote` is always 0.
+- Products without a wholesale price above 0 are hidden from wholesalers (404 on
+  the product) and cannot be ordered by them.
+- Wholesalers no longer get `quantity`, `wholesaleQuantity`, `stockStatus`,
+  `stockStatusId` or option stock on products, and `inStock` is always true for
+  products they can order. Their `inStock` and `stockStatusId` filters are ignored.
+- Product list, search, related and message products include `discounts` (only the
+  viewer's own group outside the admin panel).
+- Cart `validationErrors` and checkout errors list every problem with the product's
+  name, e.g. "Basmati Rice: Minimum quantity is 2".
+
+### Fixed
+
+- For wholesalers, price filters, price sorting and `maximumPrice` use the wholesale
+  price instead of the retail price.
+- One unavailable cart item no longer blocks adding or changing other items, for
+  retail and wholesale. Checkout is still blocked until it is fixed or removed.
+- Wholesalers can no longer list all wholesale requests, open other wholesalers'
+  requests or change a status, even if their role has the permission.
+- Sending `unitsPerCarton` or `boxQuantity` with a different
+  `wholesaleOrderQuantity` no longer returns 400; the legacy field is ignored.
 
 ## 2026-12-28
 

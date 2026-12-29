@@ -156,7 +156,8 @@ test("wholesale fields go only to wholesalers and the admin panel", async () => 
   for (const visitor of [wholesaler, admin])
     for (const product of await read(visitor)) {
       assert.equal(Number(product.wholesalePrice), 9);
-      assert.equal(product.wholesaleQuantity, 40);
+      // Only the admin panel gets stock amounts.
+      assert.equal(product.wholesaleQuantity, visitor === admin ? 40 : undefined);
     }
 });
 

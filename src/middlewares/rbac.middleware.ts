@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { RBACService } from "../services/rbac.service";
+import { isWholesaler } from "../services/product-pricing.service";
 
 // Shopper roles carry some of the same permissions as staff (e.g. order:read for
 // their own orders), so staff-only routes must also reject them explicitly.
@@ -15,6 +16,21 @@ export const requireStaff = (req: Request, res: Response, next: NextFunction) =>
   }
   if (isShopper(req.user)) {
     res.status(403).json({ message: "Forbidden" });
+    return;
+  }
+  next();
+};
+
+// Wholesalers order through /api/wholesale-orders, without payment or codes.
+export const rejectWholesaler = (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
+  if (isWholesaler(req.user)) {
+    res
+      .status(403)
+      .json({ message: "Retail checkout is not available for wholesale customers" });
     return;
   }
   next();

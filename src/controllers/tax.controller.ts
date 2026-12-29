@@ -7,6 +7,7 @@ import { TaxQuoteDto } from "../dto/tax.dto";
 import { ApiError, respondError } from "../utils/api-error";
 import { cartRelations } from "../services/cart.service";
 import { calculateTax, cartTaxItems } from "../services/tax.service";
+import { isWholesaler } from "../services/product-pricing.service";
 
 export const TaxController = {
   // Tax for the customer's cart and the address entered at checkout.
@@ -26,10 +27,13 @@ export const TaxController = {
       });
       if (!cart) throw new ApiError(404, "Cart not found");
 
-      const tax = await calculateTax(cartTaxItems(cart), {
-        shipping: dto.shippingAddress,
-        payment: dto.paymentAddress,
-      });
+      // Wholesale requests are not taxed.
+      const tax = isWholesaler(req.user)
+        ? { lines: [], total: 0 }
+        : await calculateTax(cartTaxItems(cart), {
+            shipping: dto.shippingAddress,
+            payment: dto.paymentAddress,
+          });
 
       res.json({
         cartId: cart.id,

@@ -1,7 +1,11 @@
 import { Router } from "express";
 import { OrderController } from "../controllers/order.controller";
 import { authenticate } from "../middlewares/auth.middleware";
-import { checkPermission, requireStaff } from "../middlewares/rbac.middleware";
+import {
+  checkPermission,
+  rejectWholesaler,
+  requireStaff,
+} from "../middlewares/rbac.middleware";
 
 const router = Router();
 
@@ -21,7 +25,7 @@ router.get(
   OrderController.adminGetOrderById,
 );
 
-router.post("/", authenticate, OrderController.createOrder);
+router.post("/", authenticate, rejectWholesaler, OrderController.createOrder);
 router.get("/", authenticate, OrderController.getUserOrders);
 router.get("/:id", authenticate, OrderController.getOrder);
 router.put(

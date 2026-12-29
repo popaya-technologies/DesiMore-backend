@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { createRetailOrder } from "../services/order.service";
 import { ApiError, respondError } from "../utils/api-error";
+import { isWholesaler } from "../services/product-pricing.service";
 import { AppDataSource } from "../data-source";
 import { Order, OrderStatus } from "../entities/order.entity";
 import { Payment, PaymentStatus } from "../entities/payment.entity";
@@ -37,6 +38,11 @@ export const PaymentController = {
         });
         if (!order) throw new ApiError(404, "Order not found");
       } else {
+        if (isWholesaler(req.user))
+          throw new ApiError(
+            403,
+            "Retail checkout is not available for wholesale customers",
+          );
         // Persist the pending order and reserve stock before contacting the gateway.
         // A declined/unknown charge can be retried/reconciled against this order ID.
         order = await createRetailOrder(req.user.id, dto);

@@ -319,12 +319,8 @@ export const normalizeProductInput = (input: any) => {
       delete body[alias];
     }
   }
-  if (
-    body.unitsPerCarton !== undefined &&
-    body.wholesaleOrderQuantity !== undefined &&
-    String(body.unitsPerCarton) !== String(body.wholesaleOrderQuantity)
-  )
-    throw new ApiError(400, "Box quantity aliases must agree");
+  // unitsPerCarton is the box size; the legacy field counts only when sent alone.
+  if (body.unitsPerCarton !== undefined) delete body.wholesaleOrderQuantity;
   return body;
 };
 export const validateProductInput = async (input: any, creating: boolean) => {

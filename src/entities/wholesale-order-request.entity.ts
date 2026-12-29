@@ -14,6 +14,7 @@ import { WholesaleOrderItem } from "./wholesale-order-item.entity";
 export enum WholesaleOrderRequestStatus {
   PENDING = "pending",
   APPROVED = "approved",
+  PROCESSING = "processing",
   REJECTED = "rejected",
   DELIVERED = "delivered",
 }

@@ -12,6 +12,8 @@ import {
   repriceCart,
   calculateCart,
   cartSummary,
+  assertItemValid,
+  cartProblemMessages,
 } from "../services/cart.service";
 import { pricingContextFor } from "../services/product-pricing.service";
 import { cartForShopper } from "../services/product-visibility.service";
@@ -73,7 +75,7 @@ const mutate =
         } else item.quantity = dto.quantity;
         const pricing = await pricingContextFor(manager, req.user);
         if (operation === "update" && dto.quantity > 0)
-          repriceCart(cart, pricing);
+          assertItemValid(repriceCart(cart, pricing), item);
         else calculateCart(cart, pricing.wholesaleGroupId);
         await manager.getRepository(Cart).save(cart);
         return cartSummary(cart);
@@ -93,15 +95,9 @@ export const CartController = {
           cartType(req.query.type),
         );
         // Allow the user to inspect/remove unavailable items; checkout always revalidates.
-        let validationErrors: string[] = [];
-        const pricing = await pricingContextFor(manager, req.user);
-        try {
-          repriceCart(cart, pricing);
-        } catch (error) {
-          if (!(error instanceof ApiError)) throw error;
-          validationErrors = [error.message];
-          calculateCart(cart, pricing.wholesaleGroupId);
-        }
+        const validationErrors = cartProblemMessages(
+          repriceCart(cart, await pricingContextFor(manager, req.user)),
+        );
         await manager.getRepository(Cart).save(cart);
         return { ...cartSummary(cart), validationErrors };
       });

@@ -8,7 +8,7 @@ import {
   SetProductsDto,
   UpsertMessageDto,
 } from "../dto/message.dto";
-import { presentProducts } from "./product.controller";
+import { presentProducts, wholesaleViewWhere } from "./product.controller";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 
@@ -181,8 +181,9 @@ export const MessageController = {
         where: {
           messages: { id: message.id },
           isActive: true,
+          ...wholesaleViewWhere(req),
         },
-        relations: ["categories", "brand", "stockStatus"],
+        relations: ["categories", "brand", "stockStatus", "discounts"],
         take,
         skip,
         order: { createdAt: "DESC" },

@@ -11,6 +11,7 @@ import {
   PricingContext,
   selectionKey,
   effectivePrice,
+  isSoldWholesale,
   freight,
   roundMoney,
 } from "./product-pricing.service";
@@ -39,7 +40,7 @@ export const calculateCart = (cart: Cart, wholesaleGroupId: string | null) => {
     cart.items.reduce(
       (sum, item) =>
         sum +
-        (item.product.wholesalePrice == null
+        (!isSoldWholesale(item.product)
           ? 0
           : effectivePrice(item.product, item.quantity, true, wholesaleGroupId) +
             (item.selectedOptions || []).reduce(
@@ -56,7 +57,7 @@ export const calculateCart = (cart: Cart, wholesaleGroupId: string | null) => {
     cart.wholesaleSubtotal - cart.wholesaleDiscount,
   );
   cart.wholesaleShipping = cart.items.some(
-    (i) => i.product.wholesaleRequiresShipping !== false,
+    (i) => i.product?.wholesaleRequiresShipping !== false,
   )
     ? freight(discounted)
     : 0;
@@ -85,10 +86,19 @@ export const loadCart = async (
   if (!cart) throw new ApiError(404, "Cart not found");
   return cart;
 };
-export const repriceCart = (cart: Cart, pricing: PricingContext) => {
-  const { wholesale } = pricing;
+export interface CartProblem {
+  // Null when the problem concerns the whole cart.
+  item: CartItem | null;
+  message: string;
+}
+// Reprices every item that can be bought and returns the problems of the others,
+// which keep their last price. One bad item does not affect the rest.
+export const repriceCart = (
+  cart: Cart,
+  pricing: PricingContext,
+): CartProblem[] => {
+  const problems: CartProblem[] = [];
   const totals = new Map<string, number>();
-  const quotes = new Map<CartItem, ReturnType<typeof quoteProduct>>();
   const optionTotals = new Map<string, number>();
   for (const item of cart.items) {
     totals.set(
@@ -100,38 +110,35 @@ export const repriceCart = (cart: Cart, pricing: PricingContext) => {
         optionTotals.set(id, (optionTotals.get(id) || 0) + item.quantity);
   }
   for (const item of cart.items) {
-    const result = quoteProduct(
-      item.product,
-      item.quantity,
-      item.selectedOptions || [],
-      wholesale,
-      pricing.customerGroupId,
-      pricing.allowOutOfStockCheckout,
-    );
-    const available = Number(
-      wholesale ? item.product.wholesaleQuantity : item.product.quantity,
-    );
-    if (pricing.allowOutOfStockCheckout) {
-      quotes.set(item, result);
-      continue;
-    }
-    if (
-      (wholesale || item.product.subtractStock !== false) &&
-      totals.get(item.productId) > available
-    )
-      throw new ApiError(400, "Combined cart quantity exceeds stock");
-    for (const option of item.product.options || [])
-      for (const value of option.values)
+    try {
+      const result = quoteProduct(
+        item.product,
+        item.quantity,
+        item.selectedOptions || [],
+        pricing.wholesale,
+        pricing.customerGroupId,
+        pricing.allowOutOfStockCheckout,
+      );
+      if (!pricing.allowOutOfStockCheckout) {
         if (
-          value.subtractStock &&
-          (optionTotals.get(value.id) || 0) > value.quantity
+          item.product.subtractStock !== false &&
+          totals.get(item.productId) > Number(item.product.quantity)
         )
-          throw new ApiError(400, "Combined option quantity exceeds stock");
-    quotes.set(item, result);
-  }
-  for (const [item, result] of quotes) {
-    item.price = result.price;
-    item.selectedOptions = result.selectedOptions;
+          throw new ApiError(400, "Combined cart quantity exceeds stock");
+        for (const option of item.product.options || [])
+          for (const value of option.values)
+            if (
+              value.subtractStock &&
+              (optionTotals.get(value.id) || 0) > value.quantity
+            )
+              throw new ApiError(400, "Combined option quantity exceeds stock");
+      }
+      item.price = result.price;
+      item.selectedOptions = result.selectedOptions;
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      problems.push({ item, message: error.message });
+    }
   }
   calculateCart(cart, pricing.wholesaleGroupId);
   if (
@@ -139,7 +146,30 @@ export const repriceCart = (cart: Cart, pricing: PricingContext) => {
       (value) => !Number.isFinite(Number(value)) || Number(value) > 99999999.99,
     )
   )
-    throw new ApiError(400, "Cart total exceeds the supported limit");
+    problems.push({
+      item: null,
+      message: "Cart total exceeds the supported limit",
+    });
+  return problems;
+};
+// Problems as text that names the product, for responses about the whole cart.
+export const cartProblemMessages = (problems: CartProblem[]) => [
+  ...new Set(
+    problems.map(({ item, message }) =>
+      item ? (item.product?.title ?? "Deleted product") + ": " + message : message,
+    ),
+  ),
+];
+// Adding or updating an item fails only for that item or for the cart total.
+export const assertItemValid = (problems: CartProblem[], item: CartItem) => {
+  const problem = problems.find((p) => p.item === item || p.item === null);
+  if (problem) throw new ApiError(400, problem.message);
+};
+// Checkout needs every item to be valid.
+export const assertCartValid = (problems: CartProblem[]) => {
+  if (!problems.length) return;
+  const messages = cartProblemMessages(problems);
+  throw new ApiError(400, messages.join("; "), messages);
 };
 export const addCartItem = async (
   user: any,
@@ -165,25 +195,26 @@ export const addCartItem = async (
       await manager.getRepository(CartItem).delete({ cartId: cart.id });
       cart.items = [];
     }
-    const existing = cart.items.find(
+    let item = cart.items.find(
       (i) =>
         i.productId === productId &&
         selectionKey(i.selectedOptions) === selectionKey(selectedOptions),
     );
-    if (existing) existing.quantity += quantity;
-    else
-      cart.items.push(
-        manager
-          .getRepository(CartItem)
-          .create({
-            cartId: cart.id,
-            productId,
-            product,
-            quantity,
-            selectedOptions,
-          }),
-      );
-    repriceCart(cart, await pricingContextFor(manager, user));
+    if (item) item.quantity += quantity;
+    else {
+      item = manager.getRepository(CartItem).create({
+        cartId: cart.id,
+        productId,
+        product,
+        quantity,
+        selectedOptions,
+      });
+      cart.items.push(item);
+    }
+    assertItemValid(
+      repriceCart(cart, await pricingContextFor(manager, user)),
+      item,
+    );
     await manager.getRepository(Cart).save(cart);
     return cartSummary(cart);
   });

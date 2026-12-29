@@ -1,11 +1,15 @@
 import { Router } from "express";
 import { CouponController } from "../controllers/coupon.controller";
 import { authenticate } from "../middlewares/auth.middleware";
-import { checkPermission, requireStaff } from "../middlewares/rbac.middleware";
+import {
+  checkPermission,
+  rejectWholesaler,
+  requireStaff,
+} from "../middlewares/rbac.middleware";
 
 const router = Router();
 
-router.post("/apply", authenticate, CouponController.applyCoupon);
+router.post("/apply", authenticate, rejectWholesaler, CouponController.applyCoupon);
 
 router.post(
   "/",

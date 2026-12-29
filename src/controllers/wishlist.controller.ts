@@ -4,6 +4,10 @@ import {
   cartForShopper,
   wishlistForShopper,
 } from "../services/product-visibility.service";
+import {
+  isSoldWholesale,
+  isWholesaler,
+} from "../services/product-pricing.service";
 import { respondError, ApiError } from "../utils/api-error";
 import { AddToCartDto } from "../dto/cart.dto";
 import { AppDataSource } from "../data-source";
@@ -74,7 +78,10 @@ export const WishlistController = {
       const product = await productRepository.findOne({
         where: { id: dto.productId, isActive: true },
       });
-      if (!product) {
+      if (
+        !product ||
+        (isWholesaler(req.user) && !isSoldWholesale(product))
+      ) {
         res.status(404).json({ message: "Product not found" });
         return;
       }

@@ -34,11 +34,12 @@ export class Order {
   @Column({ type: "jsonb", default: [], select: false })
   inventoryReservations: import("../services/inventory.service").InventoryReservation[];
 
-  @ManyToOne(() => User, (user) => user.orders)
-  user: User;
+  // Null for guest orders, which an admin creates for someone without an account.
+  @ManyToOne(() => User, (user) => user.orders, { nullable: true })
+  user: User | null;
 
-  @Column({ type: "uuid" })
-  userId: string;
+  @Column({ type: "uuid", nullable: true })
+  userId: string | null;
 
   @Column({ type: "varchar", unique: true })
   orderNumber: string;

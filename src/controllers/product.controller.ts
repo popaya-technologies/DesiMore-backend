@@ -24,6 +24,10 @@ import {
   findStockStatus,
 } from "../services/product.service";
 import { productsForShopper } from "../services/product-visibility.service";
+import {
+  isSoldWholesale,
+  isWholesaler,
+} from "../services/product-pricing.service";
 import { respondError } from "../utils/api-error";
 import { OPTION_TYPES } from "../dto/product.dto";
 import { CustomerGroup } from "../entities/customer-group.entity";
@@ -54,6 +58,29 @@ export const presentProducts = async (req: Request, products: Product[]) => {
     req.adminView ? responses : await productsForShopper(req.user, responses),
   );
 };
+
+// A wholesaler browsing the store sees only products with a wholesale price, and
+// price filters and sorting use that price.
+export const isWholesaleView = (req: Request) =>
+  !req.adminView && isWholesaler(req.user);
+
+const priceSql = (wholesale: boolean) =>
+  `CAST(product.${wholesale ? "wholesalePrice" : "price"} AS DECIMAL(10, 2))`;
+
+const applyWholesaleView = (
+  query: SelectQueryBuilder<Product>,
+  wholesale: boolean,
+) => (wholesale ? query.andWhere(`${priceSql(true)} > 0`) : query);
+
+// The same rule for repository find() calls.
+export const wholesaleViewWhere = (req: Request) =>
+  isWholesaleView(req)
+    ? {
+        wholesalePrice: Raw(
+          (column) => `CAST(${column} AS DECIMAL(10, 2)) > 0`,
+        ),
+      }
+    : {};
 
 // Parses the optional inStock=true|false query filter.
 const parseInStockFilter = (value: unknown) =>
@@ -107,6 +134,7 @@ const parseProductSort = (value: unknown): ProductSort | null => {
 const applyProductSort = (
   query: SelectQueryBuilder<Product>,
   sort: ProductSort,
+  wholesale: boolean,
 ) => {
   switch (sort) {
     case "best_selling":
@@ -137,7 +165,7 @@ const applyProductSort = (
     case "price_asc":
     case "price_desc":
       query
-        .addSelect("CAST(product.price AS DECIMAL(10, 2))", "sort_key")
+        .addSelect(priceSql(wholesale), "sort_key")
         .orderBy("sort_key", sort === "price_asc" ? "ASC" : "DESC");
       break;
     case "date_desc":
@@ -290,12 +318,17 @@ export const ProductController = {
             : (status as ProductStatus) ||
               (active === "true" ? "active" : undefined);
 
+      const wholesale = isWholesaleView(req);
+
       // 1. First get the product IDs that match our filters
-      const baseQuery = applyProductStatus(
-        productRepository
-          .createQueryBuilder("product")
-          .select("product.id", "id"),
-        statusFilter,
+      const baseQuery = applyWholesaleView(
+        applyProductStatus(
+          productRepository
+            .createQueryBuilder("product")
+            .select("product.id", "id"),
+          statusFilter,
+        ),
+        wholesale,
       );
 
       const min =
@@ -327,9 +360,10 @@ export const ProductController = {
         baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%` });
       }
 
-      // Stock status filter: a stock status id or name.
+      // Stock status filter: a stock status id or name. Like inStock, it is
+      // ignored for wholesalers, who do not see stock.
       const requestedStockStatus =
-        typeof stockStatusId === "string" && stockStatusId.trim()
+        !wholesale && typeof stockStatusId === "string" && stockStatusId.trim()
           ? stockStatusId
           : undefined;
       if (requestedStockStatus) {
@@ -349,22 +383,20 @@ export const ProductController = {
         res.status(400).json({ message: "inStock must be true or false" });
         return;
       }
-      if (inStockFilter !== undefined)
+      if (inStockFilter !== undefined && !wholesale)
         baseQuery.andWhere("product.inStock = :inStock", {
           inStock: inStockFilter,
         });
 
       if (min !== undefined) {
-        baseQuery.andWhere(
-          "CAST(product.price AS DECIMAL(10, 2)) >= :minPrice",
-          { minPrice: min },
-        );
+        baseQuery.andWhere(`${priceSql(wholesale)} >= :minPrice`, {
+          minPrice: min,
+        });
       }
       if (max !== undefined) {
-        baseQuery.andWhere(
-          "CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice",
-          { maxPrice: max },
-        );
+        baseQuery.andWhere(`${priceSql(wholesale)} <= :maxPrice`, {
+          maxPrice: max,
+        });
       }
 
       // Highest price for the chosen status (ignores the price filter) so the
@@ -372,7 +404,7 @@ export const ProductController = {
       const maxPriceQuery = applyProductStatus(
         productRepository
           .createQueryBuilder("product")
-          .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice"),
+          .select(`MAX(${priceSql(wholesale)})`, "maxPrice"),
         statusFilter,
       );
       const highest = await maxPriceQuery.getRawOne<{
@@ -384,7 +416,7 @@ export const ProductController = {
       const total = await baseQuery.getCount();
 
       const productIds = (
-        await applyProductSort(baseQuery.clone(), sortBy)
+        await applyProductSort(baseQuery.clone(), sortBy, wholesale)
           .offset(skip)
           .limit(take)
           .getRawMany()
@@ -408,7 +440,7 @@ export const ProductController = {
       // 3. Get complete product data, in the sorted order of the ids
       const products = await loadProductsInOrder(
         productIds,
-        ["categories", "brand", "stockStatus"],
+        ["categories", "brand", "stockStatus", "discounts"],
         statusFilter === "delete",
       );
 
@@ -439,7 +471,11 @@ export const ProductController = {
         relations: PRODUCT_RELATIONS,
       });
 
-      if (!product || (!product.isActive && !req.adminView)) {
+      if (
+        !product ||
+        (!product.isActive && !req.adminView) ||
+        (isWholesaleView(req) && !isSoldWholesale(product))
+      ) {
         res.status(404).json({ message: "Product not found" });
         return;
       }
@@ -467,7 +503,12 @@ export const ProductController = {
         relations: PRODUCT_RELATIONS,
       });
 
-      if (!product || (!product.isActive && !req.adminView)) {
+      const wholesale = isWholesaleView(req);
+      if (
+        !product ||
+        (!product.isActive && !req.adminView) ||
+        (wholesale && !isSoldWholesale(product))
+      ) {
         res.status(404).json({ message: "Product not found" });
         return;
       }
@@ -477,18 +518,20 @@ export const ProductController = {
           where: {
             id: In(product.relatedProducts.map((p) => p.id)),
             isActive: true,
+            ...wholesaleViewWhere(req),
           },
-          relations: ["categories", "brand", "stockStatus"],
+          relations: ["categories", "brand", "stockStatus", "discounts"],
           take: Math.min(Math.max(take || 10, 1), 100),
         });
         res.json(
           await presentProducts(
             req,
-            related.filter(
-              (p) =>
-                !p.dateAvailable ||
-                p.dateAvailable <= new Date().toISOString().slice(0, 10),
-            ),
+            related.filter((p) => {
+              const date = wholesale
+                ? p.wholesaleDateAvailable
+                : p.dateAvailable;
+              return !date || date <= new Date().toISOString().slice(0, 10);
+            }),
           ),
         );
         return;
@@ -501,6 +544,7 @@ export const ProductController = {
         .leftJoinAndSelect("product.categories", "category")
         .leftJoinAndSelect("product.brand", "brand")
         .leftJoinAndSelect("product.stockStatus", "stockStatus")
+        .leftJoinAndSelect("product.discounts", "discount")
         .where("product.id != :id", { id })
         .andWhere("product.isActive = :active", { active: true })
         .andWhere(
@@ -515,6 +559,8 @@ export const ProductController = {
         )
         .distinct(true)
         .orderBy("product.createdAt", "DESC");
+
+      applyWholesaleView(qb, wholesale);
 
       if (take && !isNaN(take) && take > 0) {
         qb.take(take);
@@ -550,6 +596,7 @@ export const ProductController = {
         .leftJoinAndSelect("product.categories", "category")
         .leftJoinAndSelect("product.brand", "brand")
         .leftJoinAndSelect("product.stockStatus", "stockStatus")
+        .leftJoinAndSelect("product.discounts", "discount")
         .where(
           new Brackets((qb) => {
             qb.where("product.title ILIKE :q", { q: `%${q}%` }).orWhere(
@@ -559,6 +606,7 @@ export const ProductController = {
           }),
         )
         .andWhere("product.isActive = :active", { active: true });
+      applyWholesaleView(qb, isWholesaleView(req));
 
       const [products, total] = await qb
         .orderBy("product.createdAt", "DESC")
@@ -798,6 +846,7 @@ export const ProductController = {
         where: {
           categories: { id: category.id },
           isActive: true,
+          ...wholesaleViewWhere(req),
         },
         relations: PRODUCT_RELATIONS,
         take,
@@ -877,6 +926,7 @@ export const ProductController = {
         return;
       }
 
+      const wholesale = isWholesaleView(req);
       const idQuery = productRepository
         .createQueryBuilder("product")
         .select("product.id", "id")
@@ -884,12 +934,13 @@ export const ProductController = {
           categoryId: category.id,
         })
         .where("product.isActive = :isActive", { isActive: true });
+      applyWholesaleView(idQuery, wholesale);
       if (parsedMinPrice !== undefined)
-        idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) >= :minPrice", {
+        idQuery.andWhere(`${priceSql(wholesale)} >= :minPrice`, {
           minPrice: parsedMinPrice,
         });
       if (parsedMaxPrice !== undefined)
-        idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice", {
+        idQuery.andWhere(`${priceSql(wholesale)} <= :maxPrice`, {
           maxPrice: parsedMaxPrice,
         });
 
@@ -899,11 +950,11 @@ export const ProductController = {
           .innerJoin("product.categories", "category", "category.id = :categoryId", {
             categoryId: category.id,
           })
-          .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice")
+          .select(`MAX(${priceSql(wholesale)})`, "maxPrice")
           .where("product.isActive = :isActive", { isActive: true })
           .getRawOne<{ maxPrice: string | null }>(),
         idQuery.getCount(),
-        applyProductSort(idQuery.clone(), sortBy)
+        applyProductSort(idQuery.clone(), sortBy, wholesale)
           .offset(skip)
           .limit(take)
           .getRawMany<{ id: string }>(),
