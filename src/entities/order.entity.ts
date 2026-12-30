@@ -78,6 +78,11 @@ export class Order {
   @Column({ type: "decimal", precision: 12, scale: 2, default: 0 })
   giftVoucherAmount: number;
 
+  // True while the amount is back on the voucher (declined, cancelled or
+  // refunded), so it is never returned twice.
+  @Column({ type: "boolean", default: false })
+  giftVoucherReturned: boolean;
+
   @Column({ type: "decimal", precision: 12, scale: 2 })
   total: number;
 

@@ -22,8 +22,9 @@ import { calculateCoupon } from "./coupon.service";
 import { CouponUsage } from "../entities/coupon-usage.entity";
 import { GiftVoucher } from "../entities/gift_voucher.entity";
 import { OrderStatus as OrderStatusSetting } from "../entities/order-status.entity";
-import { calculateGiftVoucher } from "./gift-voucher.service";
+import { calculateGiftVoucher, returnGiftVoucher } from "./gift-voucher.service";
 import { calculateTax, cartTaxItems } from "./tax.service";
+import { assertCanCancel, loadOrderStatuses } from "./order-status-flow.service";
 
 export const createRetailOrder = async (userId: string, input: any) => {
   const dto = plainToInstance(CreateOrderDto, input);
@@ -174,7 +175,9 @@ export const cancelRetailOrder = async (id: string, userId?: string) =>
       delete order.inventoryReservations;
       return order;
     }
-    if (
+    // Customers can cancel early and unpaid orders; staff any order not sent out.
+    if (!userId) assertCanCancel(order, await loadOrderStatuses(manager));
+    else if (
       ![OrderStatus.PENDING, OrderStatus.CONFIRMED].includes(order.status) ||
       [PaymentStatus.COMPLETED, PaymentStatus.PROCESSING].includes(
         order.paymentStatus,
@@ -185,26 +188,11 @@ export const cancelRetailOrder = async (id: string, userId?: string) =>
         "This order cannot be cancelled; paid orders require a refund",
       );
     await releaseInventory(manager, order.inventoryReservations || []);
-    if (order.giftVoucherCode && Number(order.giftVoucherAmount) > 0) {
-      const voucher = await manager
-        .getRepository(GiftVoucher)
-        .createQueryBuilder("voucher")
-        .where("UPPER(voucher.code) = :code", {
-          code: order.giftVoucherCode.toUpperCase(),
-        })
-        .setLock("pessimistic_write")
-        .getOne();
-      if (voucher) {
-        voucher.amount = roundMoney(
-          Number(voucher.amount) + Number(order.giftVoucherAmount),
-        );
-        voucher.isActive = true;
-        await manager.getRepository(GiftVoucher).save(voucher);
-      }
-    }
+    await returnGiftVoucher(manager, order);
     order.inventoryReservations = [];
     order.status = OrderStatus.CANCELLED;
-    order.paymentStatus = PaymentStatus.CANCELLED;
+    if (order.paymentStatus !== PaymentStatus.REFUNDED)
+      order.paymentStatus = PaymentStatus.CANCELLED;
     await manager.getRepository(Order).save(order);
     delete order.inventoryReservations;
     return order;

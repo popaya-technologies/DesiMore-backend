@@ -20,6 +20,13 @@ router.post(
   checkPermission("order", "update"),
   PaymentController.refundPayment
 );
+router.post(
+  "/refund/:paymentId/resolve",
+  authenticate,
+  requireStaff,
+  checkPermission("order", "update"),
+  PaymentController.resolveRefund
+);
 router.get(
   "/transaction/:transactionId",
   authenticate,

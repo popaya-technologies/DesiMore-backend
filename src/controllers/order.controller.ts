@@ -3,7 +3,11 @@ import {
   createRetailOrder,
   cancelRetailOrder,
 } from "../services/order.service";
-import { respondError } from "../utils/api-error";
+import {
+  returnGiftVoucher,
+  retakeGiftVoucher,
+} from "../services/gift-voucher.service";
+import { ApiError, respondError } from "../utils/api-error";
 import { AppDataSource } from "../data-source";
 import { Order, OrderStatus, PaymentStatus } from "../entities/order.entity";
 import { OrderStatus as OrderStatusSetting } from "../entities/order-status.entity";
@@ -16,6 +20,13 @@ import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
 import { Between, ILike, In, IsNull, Not, Raw } from "typeorm";
 import { OrderHistory } from "../entities/cancelled-order.entity";
+import { Payment } from "../entities/payment.entity";
+import {
+  assertStatusChange,
+  isSentOut,
+  loadOrderStatuses,
+  nextStatuses,
+} from "../services/order-status-flow.service";
 import { sendEmail } from "../utils/email";
 
 const orderRepository = AppDataSource.getRepository(Order);
@@ -167,7 +178,27 @@ export const OrderController = {
         order: { createdAt: "DESC", id: "DESC" },
       });
 
-      res.status(200).json({ ...order, history });
+      const statuses = await loadOrderStatuses(AppDataSource.manager);
+      // Only what staff need to refund; the gateway's raw answer stays out.
+      const payment = await AppDataSource.getRepository(Payment).findOne({
+        where: { orderId: order.id },
+        select: [
+          "id",
+          "status",
+          "amount",
+          "refundedAmount",
+          "pendingRefund",
+          "transactionId",
+        ],
+      });
+
+      res.status(200).json({
+        ...order,
+        history,
+        payment,
+        nextStatuses: nextStatuses(order, statuses),
+        isSentOut: isSentOut(order.status, statuses),
+      });
     } catch (error) {
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
@@ -230,8 +261,13 @@ export const OrderController = {
         where.createdAt = dateRange;
       }
 
+      // Checkouts with a declined card are kept as cancelled orders for staff only.
+      const placed: any[] = [{ ...where, paymentStatus: Not(PaymentStatus.FAILED) }];
+      if (!status) placed.push({ ...where, status: Not(OrderStatus.CANCELLED) });
+      else if (status !== OrderStatus.CANCELLED) placed.push(where);
+
       const [orders, total] = await orderRepository.findAndCount({
-        where,
+        where: placed,
         relations: ["items"],
         order: { createdAt: "DESC" },
         skip,
@@ -342,22 +378,28 @@ export const OrderController = {
           respondError(res, error);
           return;
         }
-      } else if (
-        order.status === OrderStatus.CANCELLED ||
-        updateDto.status === OrderStatus.REFUNDED
-      ) {
-        res
-          .status(400)
-          .json({
-            message:
-              "Use the payment refund flow; cancelled orders cannot be reopened",
-          });
-        return;
       } else {
         const result = await AppDataSource.transaction(async (manager) => {
-          order.status = updateDto.status as OrderStatus;
-          if (comment) order.notes = comment;
-          const savedOrder = await manager.getRepository(Order).save(order);
+          // Read again under a lock: a payment, refund or another staff member may
+          // have changed the order.
+          const locked = await manager.getRepository(Order).findOneOrFail({
+            where: { id },
+            lock: { mode: "pessimistic_write" },
+          });
+          if (locked.status !== previousStatus)
+            throw new ApiError(
+              409,
+              "This order was changed in the meantime. Reload it and try again.",
+            );
+          assertStatusChange(
+            locked,
+            updateDto.status,
+            await loadOrderStatuses(manager),
+          );
+          locked.status = updateDto.status as OrderStatus;
+          if (comment) locked.notes = comment;
+          const savedOrder = await manager.getRepository(Order).save(locked);
+          savedOrder.items = order.items;
           const historyRepository = manager.getRepository(OrderHistory);
           const savedHistory = await historyRepository.save(
             historyRepository.create({
@@ -395,8 +437,7 @@ export const OrderController = {
 
       res.status(200).json({ ...updatedOrder, historyEntry, notification });
     } catch (error) {
-      console.error(error);
-      res.status(500).json({ message: "Internal server error" });
+      respondError(res, error);
     }
   },
 
@@ -416,27 +457,38 @@ export const OrderController = {
         return;
       }
 
-      const order = await orderRepository.findOne({
-        where: { id },
-        relations: ["items"],
+      await AppDataSource.transaction(async (manager) => {
+        const order = await manager.getRepository(Order).findOne({
+          where: { id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!order) throw new ApiError(404, "Order not found");
+
+        // The gift voucher amount goes back when the payment is refunded, and is
+        // taken again when an order it was returned for is paid after all.
+        if (updateDto.paymentStatus === PaymentStatus.REFUNDED)
+          await returnGiftVoucher(manager, order);
+        else if (
+          updateDto.paymentStatus === PaymentStatus.COMPLETED &&
+          order.status !== OrderStatus.CANCELLED
+        )
+          await retakeGiftVoucher(manager, order);
+
+        order.paymentStatus = updateDto.paymentStatus;
+        if (updateDto.transactionId) {
+          order.transactionId = updateDto.transactionId;
+        }
+        await manager.getRepository(Order).save(order);
       });
 
-      if (!order) {
-        res.status(404).json({ message: "Order not found" });
-        return;
-      }
-
-      order.paymentStatus = updateDto.paymentStatus;
-      if (updateDto.transactionId) {
-        order.transactionId = updateDto.transactionId;
-      }
-
-      await orderRepository.save(order);
-
-      res.status(200).json(order);
+      res.status(200).json(
+        await orderRepository.findOne({
+          where: { id },
+          relations: ["items"],
+        }),
+      );
     } catch (error) {
-      console.error(error);
-      res.status(500).json({ message: "Internal server error" });
+      respondError(res, error);
     }
   },
 

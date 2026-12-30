@@ -1,6 +1,7 @@
 import { EntityManager } from "typeorm";
 import { Cart } from "../entities/cart.entity";
 import { GiftVoucher } from "../entities/gift_voucher.entity";
+import { Order } from "../entities/order.entity";
 import { ApiError } from "../utils/api-error";
 import { roundMoney } from "./product-pricing.service";
 
@@ -50,4 +51,61 @@ export const calculateGiftVoucher = async (
     discount,
     remainingBalance: roundMoney(amount - discount),
   };
+};
+
+const lockOrderVoucher = (manager: EntityManager, order: Order) =>
+  manager
+    .getRepository(GiftVoucher)
+    .createQueryBuilder("voucher")
+    .where("UPPER(voucher.code) = :code", {
+      code: order.giftVoucherCode.toUpperCase(),
+    })
+    .setLock("pessimistic_write")
+    .getOne();
+
+const addToVoucher = async (
+  manager: EntityManager,
+  order: Order,
+  amount: number,
+) => {
+  const voucher = await lockOrderVoucher(manager, order);
+  if (!voucher) return false;
+  const balance = Number(voucher.amount);
+  voucher.amount = roundMoney(balance + amount);
+  // Spending the last balance disables a voucher; one with balance left was
+  // disabled by an admin and stays disabled.
+  if (balance <= 0) voucher.isActive = true;
+  await manager.getRepository(GiftVoucher).save(voucher);
+  return true;
+};
+
+// Puts the amount an order used back on its voucher, once. The caller holds the
+// order lock and saves the order.
+export const returnGiftVoucher = async (
+  manager: EntityManager,
+  order: Order,
+) => {
+  if (!order.giftVoucherCode || !(Number(order.giftVoucherAmount) > 0)) return;
+  if (order.giftVoucherReturned) return;
+  if (!(await addToVoucher(manager, order, Number(order.giftVoucherAmount)))) return;
+  order.giftVoucherReturned = true;
+};
+
+// Takes a returned amount off the voucher again when the order is paid after all.
+export const retakeGiftVoucher = async (
+  manager: EntityManager,
+  order: Order,
+) => {
+  if (!order.giftVoucherReturned) return;
+  const used = Number(order.giftVoucherAmount);
+  const voucher = await lockOrderVoucher(manager, order);
+  if (!voucher?.isActive || Number(voucher.amount) < used)
+    throw new ApiError(
+      409,
+      "The gift voucher on this order can no longer be used. Please place a new order.",
+    );
+  voucher.amount = roundMoney(Number(voucher.amount) - used);
+  voucher.isActive = voucher.amount > 0;
+  await manager.getRepository(GiftVoucher).save(voucher);
+  order.giftVoucherReturned = false;
 };

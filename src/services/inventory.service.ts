@@ -68,13 +68,18 @@ export const reserveCartInventory = async (
     manager,
     cart.items.map((i) => i.productId),
   );
-  for (const [id, product] of products)
-    product.discounts = await manager
-      .getRepository(Product)
-      .createQueryBuilder("product")
-      .relation(Product, "discounts")
-      .of(id)
-      .loadMany();
+  for (const [id, product] of products) {
+    const load = (relation: "discounts" | "categories") =>
+      manager
+        .getRepository(Product)
+        .createQueryBuilder("product")
+        .relation(Product, relation)
+        .of(id)
+        .loadMany();
+    product.discounts = await load("discounts");
+    // Checkout checks coupons limited to categories against these.
+    product.categories = await load("categories");
+  }
   for (const item of cart.items) {
     item.product = products.get(item.productId);
     if (!item.product) throw new ApiError(400, "Product no longer exists");

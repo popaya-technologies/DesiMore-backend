@@ -2,9 +2,36 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-30
+
+### Fixed
+
+- A card charge confirmed after staff cancelled the order no longer brings the order back.
+  The order stays cancelled, and its history says that the payment has to be refunded.
+- `POST /api/payments/process` checks the card before creating an order: the number
+  must have 13 to 16 digits (19 were allowed) and a correct check digit, and the card
+  must not be expired. The 400 `message` names the problem, for example
+  `Invalid card number`, instead of `Invalid payment data`.
+- A payment request that Authorize.net refuses without creating a transaction is
+  treated as a declined card: 400, no order placed, items back in the cart. It used to
+  return 502 and leave an order with payment status `processing` that kept its stock
+  and could not be cancelled. Orders already in that state are not changed.
+- `POST /api/payments/process` answers 502 with the `orderId` when Authorize.net does not
+  answer within 25 seconds, for example when the connection fails. It used to wait
+  forever. The payment stays `processing`; an answer that arrives later is still
+  recorded.
+- The gateway's code and message are logged for every payment that is not approved,
+  without card details.
+
 ## 2026-12-29
 
 Run migration `AllowGuestOrders1793145600000` before creating guest orders.
+
+Run migration `AddVoucherReturnAndRefundTracking1793232000000` before starting this
+version: every order and payment query reads its columns.
+
+Run migration `AddPendingRefund1793318400000` before starting this version: every
+payment query reads its column.
 
 ### Added
 
@@ -29,6 +56,14 @@ Run migration `AllowGuestOrders1793145600000` before creating guest orders.
 
 ### Changed
 
+- `PUT /api/orders/:id/status` only moves an order forward (pending, confirmed,
+  processing, shipped, delivered; steps can be skipped) and returns 400 with the reason
+  otherwise. Statuses added by an admin follow their sort order, always before
+  delivered. An order with an account must be paid before it moves forward; guest
+  orders need not be. It returns 409 when the order was changed in the meantime.
+- Staff can cancel an unpaid order until it is shipped, including one in `processing`.
+- `GET /api/orders/admin/:id` also returns `nextStatuses`, `isSentOut` and `payment`
+  (amount, refunded amount and pending refund).
 - `search` on `GET /api/orders/admin` also matches the name, email and phone on
   the order's billing and shipping address, not only the order number.
 - `search` and `customer` on `GET /api/cancelled-orders` also match the billing
@@ -56,6 +91,37 @@ Run migration `AllowGuestOrders1793145600000` before creating guest orders.
 
 ### Fixed
 
+- An order with a total of 0, for example fully covered by a gift voucher, is
+  completed by `POST /api/payments/process` without charging the card. It used to
+  fail after the voucher was spent. Staff can cancel such an order.
+- A declined card on `POST /api/payments/process` no longer places an order. The items
+  go back to the cart, and stock, gift voucher and coupon are released. The 400
+  response has no `orderId`; try again with a new checkout. Staff see the attempt as a
+  cancelled order with payment status `failed` and the reason in its history;
+  `GET /api/orders` leaves it out for the customer.
+- `POST /api/payments/refund/:paymentId` sends the card's last four digits, which the
+  gateway requires. A partial refund adds to the new `refundedAmount` and keeps the
+  order; a full refund returns the gift voucher amount and, unless the order was
+  shipped or delivered, cancels it and returns the stock. Refunds above the remaining amount return 400
+  with the reason instead of 500.
+- A refund without a clear answer from the gateway returns 502 instead of saying it was
+  not accepted, and no longer waits forever when the connection fails. Further refunds
+  of that payment return 409 until staff report what Authorize.net shows with the new
+  `POST /api/payments/refund/:paymentId/resolve` (`{ "sent": true | false }`). Two
+  refunds at the same time send the money only once.
+- Refunding the full amount of a charge that has not settled yet cancels (voids) it. A
+  partial refund of such a charge returns 400 asking to try again later.
+- A full refund of a shipped or delivered order keeps its order status instead of
+  changing it to `cancelled`; only the payment status becomes `refunded`.
+- Refunding a payment made while the Authorize.net account was in Test Mode
+  (transaction ID `0`) returns 400 "This was a test payment, so there is nothing to
+  refund" instead of the gateway's "The credit card number is invalid".
+- Refunds are saved in the order history with the staff member's name, and the customer
+  gets an email. The refund response has `notification`: `sent` or `failed`.
+- Cancelling an order whose payment is `refunded` keeps that payment status.
+- Setting an order's payment status to `refunded` returns its gift voucher amount.
+- Cancelling an order no longer re-enables a gift voucher an admin had disabled.
+- Coupons limited to categories work at checkout, not only in the cart.
 - For wholesalers, price filters, price sorting and `maximumPrice` use the wholesale
   price instead of the retail price.
 - One unavailable cart item no longer blocks adding or changing other items, for

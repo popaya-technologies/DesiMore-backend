@@ -3,6 +3,15 @@ import * as dotenv from "dotenv";
 
 dotenv.config();
 
+export const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (character) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        character
+      ],
+  );
+
 interface EmailOptions {
   to: string;
   subject: string;

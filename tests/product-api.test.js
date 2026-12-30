@@ -1251,7 +1251,7 @@ test("downloads can be uploaded, linked, listed and accessed only by admin or pa
     403,
   );
 });
-test("payment checkout charges server prices, supports declined retry and prevents duplicate charges", async () => {
+test("payment checkout charges server prices, keeps the cart when declined and prevents duplicate charges", async () => {
   const SDK = require("authorizenet");
   const original = SDK.APIControllers.CreateTransactionController;
   let responseCode = "2",
@@ -1309,18 +1309,22 @@ test("payment checkout charges server prices, supports declined retry and preven
       paymentMethod: "credit_card",
     });
     assert.equal(declined.status, 400, JSON.stringify(declined.body));
-    assert.ok(declined.body.orderId);
+    assert.equal(declined.body.orderId, undefined);
     assert.equal(Number(chargedAmount), 60);
     assert.equal(
       (await db.getRepository(Product).findOneBy({ id: product.id })).quantity,
-      "18",
+      "20",
     );
     responseCode = "1";
     const paid = await call(
       "post",
       "/api/payments/process",
       customerCookie,
-    ).send({ ...paymentData, orderId: declined.body.orderId });
+    ).send({
+      ...paymentData,
+      shippingAddress: address,
+      paymentMethod: "credit_card",
+    });
     assert.equal(paid.status, 200, JSON.stringify(paid.body));
     assert.equal(paid.body.payment.status, "completed");
     assert.equal(paid.body.order.paymentStatus, "completed");
@@ -1328,14 +1332,14 @@ test("payment checkout charges server prices, supports declined retry and preven
       "post",
       "/api/payments/process",
       customerCookie,
-    ).send({ ...paymentData, orderId: declined.body.orderId });
+    ).send({ ...paymentData, orderId: paid.body.orderId });
     assert.equal(again.status, 409);
     assert.equal(charges, 2);
     assert.equal(
       (
         await call(
           "post",
-          "/api/orders/" + declined.body.orderId + "/cancel",
+          "/api/orders/" + paid.body.orderId + "/cancel",
           customerCookie,
         ).send({})
       ).status,
@@ -1345,7 +1349,7 @@ test("payment checkout charges server prices, supports declined retry and preven
       (
         await call(
           "put",
-          "/api/orders/" + declined.body.orderId + "/payment-status",
+          "/api/orders/" + paid.body.orderId + "/payment-status",
           customer2Cookie,
         ).send({ paymentStatus: "completed" })
       ).status,

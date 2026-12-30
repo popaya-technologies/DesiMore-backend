@@ -25,6 +25,13 @@ export enum PaymentStatus {
   CANCELLED = "cancelled",
 }
 
+export interface PendingRefund {
+  amount: number;
+  type: "refund" | "void";
+  startedAt: string;
+  unclear?: boolean;
+}
+
 @Entity("payments")
 export class Payment {
   @PrimaryGeneratedColumn("uuid")
@@ -45,6 +52,15 @@ export class Payment {
 
   @Column({ type: "decimal", precision: 12, scale: 2 })
   amount: number;
+
+  // Total refunded so far; the payment is REFUNDED once it reaches the amount.
+  @Column({ type: "decimal", precision: 12, scale: 2, default: 0 })
+  refundedAmount: number;
+
+  // Set before a refund is sent and cleared once its outcome is known, so the same
+  // money is never sent twice. `unclear` means staff must check it at the gateway.
+  @Column({ type: "jsonb", nullable: true })
+  pendingRefund: PendingRefund | null;
 
   @Column({ type: "varchar", length: 3, default: "USD" })
   currency: string;

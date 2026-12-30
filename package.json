@@ -19,6 +19,7 @@
     "test:guest-orders": "node --test --test-isolation=none -r ts-node/register tests/guest-order-api.test.js",
     "test:cancelled-orders": "node --test --test-isolation=none -r ts-node/register tests/cancelled-order-api.test.js",
     "test:products": "node --test --test-isolation=none -r ts-node/register tests/product-api.test.js",
+    "test:voucher-payments": "node --test --test-isolation=none -r ts-node/register tests/voucher-payment-api.test.js",
     "test:mail": "node --test --test-isolation=none -r ts-node/register tests/mail-api.test.js",
     "test:banners": "node --test --test-isolation=none -r ts-node/register tests/banner-api.test.js",
     "test:pages": "node --test --test-isolation=none -r ts-node/register tests/page-api.test.js",

@@ -86,6 +86,44 @@ export const loadCart = async (
   if (!cart) throw new ApiError(404, "Cart not found");
   return cart;
 };
+// Puts the items of an order that was not placed back in the cart they came from.
+// Items the customer has added again since then are left as they are.
+export const returnItemsToCart = async (
+  manager: EntityManager,
+  userId: string,
+  items: Pick<
+    CartItem,
+    "productId" | "quantity" | "price" | "selectedOptions"
+  >[],
+  cartId?: string,
+) => {
+  const repo = manager.getRepository(Cart);
+  const find = (id: string) =>
+    repo.findOne({ where: { id, userId }, relations: cartRelations });
+  let cart =
+    (cartId && (await find(cartId))) ||
+    (await loadCart(manager, userId, CartType.REGULAR));
+  const key = (item: Pick<CartItem, "productId" | "selectedOptions">) =>
+    item.productId + selectionKey(item.selectedOptions);
+  const present = new Set(cart.items.map(key));
+  const itemRepository = manager.getRepository(CartItem);
+  await itemRepository.save(
+    items
+      .filter((item) => !present.has(key(item)))
+      .map(({ productId, quantity, price, selectedOptions }) =>
+        itemRepository.create({
+          cartId: cart.id,
+          productId,
+          quantity,
+          price,
+          selectedOptions,
+        }),
+      ),
+  );
+  cart = await find(cart.id);
+  cart.calculateTotal();
+  await repo.save(cart);
+};
 export interface CartProblem {
   // Null when the problem concerns the whole cart.
   item: CartItem | null;
