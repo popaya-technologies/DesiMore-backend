@@ -4,10 +4,15 @@ import {
   IsInt,
   Min,
   Matches,
+  MaxLength,
 } from "class-validator";
+const NAME_RULE = /^[A-Za-z0-9 &.'-]+$/;
+const NAME_MESSAGE = "Brand name can use letters, numbers, spaces and & . ' - only";
 
 export class CreateBrandDto {
   @IsString()
+  @MaxLength(50, { message: "Brand name must be 50 characters or fewer" })
+  @Matches(NAME_RULE, { message: NAME_MESSAGE })
   name!: string;
 
   @IsString()
@@ -36,6 +41,8 @@ export class CreateBrandDto {
 export class UpdateBrandDto {
   @IsString()
   @IsOptional()
+  @MaxLength(50, { message: "Brand name must be 50 characters or fewer" })
+  @Matches(NAME_RULE, { message: NAME_MESSAGE })
   name?: string;
 
   @IsString()

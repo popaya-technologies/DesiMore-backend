@@ -7,29 +7,47 @@ import { ILike } from "typeorm";
 
 const brandRepository = AppDataSource.getRepository(Brand);
 
+const DUPLICATE_NAME = "Brand name already exists";
+
+// Spaces at the ends removed and runs of spaces squeezed into one.
+const tidyName = (value: unknown) =>
+  typeof value === "string" ? value.replace(/\s+/g, " ").trim() : value;
+
+// Names are unique ignoring capitals: "Patanjali" = "patanjali".
+const isNameTaken = async (name: string, exceptId?: string) => {
+  const query = brandRepository
+    .createQueryBuilder("brand")
+    .where("LOWER(brand.name) = LOWER(:name)", { name });
+  if (exceptId) query.andWhere("brand.id != :exceptId", { exceptId });
+  return (await query.getCount()) > 0;
+};
+
+// A duplicate that slips past the checks (two saves at once) answers 409, not 500.
+const isUniqueViolation = (error: any) =>
+  error?.code === "23505" || error?.driverError?.code === "23505";
+
+// The first validation message, so the admin can show it.
+const firstMessage = (errors: any[]) =>
+  Object.values(errors[0]?.constraints ?? {})[0] ?? "Invalid brand details";
+
 export const BrandController = {
   createBrand: async (req: Request, res: Response) => {
     try {
       const brandData = new CreateBrandDto();
 
       Object.assign(brandData, req.body);
+      brandData.name = tidyName(brandData.name) as string;
 
       const errors = await validate(brandData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: firstMessage(errors), errors });
         return;
       }
 
-      const existingName = await brandRepository.findOne({
-        where: {
-          name: brandData.name.trim(),
-        },
-      });
-
-      if (existingName) {
+      if (await isNameTaken(brandData.name)) {
         res.status(409).json({
-          message: "Brand name already exists",
+          message: DUPLICATE_NAME,
         });
         return;
       }
@@ -59,6 +77,10 @@ export const BrandController = {
 
       res.status(201).json(brand);
     } catch (error) {
+      if (isUniqueViolation(error)) {
+        res.status(409).json({ message: "Brand name or SEO keyword already exists" });
+        return;
+      }
       console.error(error);
 
       res.status(500).json({
@@ -135,29 +157,24 @@ export const BrandController = {
       const updateData = new UpdateBrandDto();
 
       Object.assign(updateData, req.body);
+      if (updateData.name !== undefined) updateData.name = tidyName(updateData.name) as string;
 
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: firstMessage(errors), errors });
         return;
       }
 
       if (updateData.name !== undefined) {
-        const existingName = await brandRepository.findOne({
-          where: {
-            name: updateData.name.trim(),
-          },
-        });
-
-        if (existingName && existingName.id !== brand.id) {
+        if (await isNameTaken(updateData.name, brand.id)) {
           res.status(409).json({
-            message: "Brand name already exists",
+            message: DUPLICATE_NAME,
           });
           return;
         }
 
-        brand.name = updateData.name.trim();
+        brand.name = updateData.name;
       }
 
       if (updateData.description !== undefined) {
@@ -193,6 +210,10 @@ export const BrandController = {
 
       res.status(200).json(brand);
     } catch (error) {
+      if (isUniqueViolation(error)) {
+        res.status(409).json({ message: "Brand name or SEO keyword already exists" });
+        return;
+      }
       console.error(error);
 
       res.status(500).json({
