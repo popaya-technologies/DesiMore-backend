@@ -7,7 +7,7 @@ import {
   UpdateStoreDto,
 } from "../dto/store.dto";
 import { ILike } from "typeorm";
-import { ApiError, respondError } from "../utils/api-error";
+import { ApiError, respondError, validationMessage } from "../utils/api-error";
 import { SystemLanguage } from "../entities/system-language.entity";
 import { CustomerGroup } from "../entities/customer-group.entity";
 import {
@@ -73,7 +73,7 @@ export const StoreController = {
       });
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -317,7 +317,7 @@ export const StoreController = {
       });
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

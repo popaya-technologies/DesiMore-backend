@@ -1,6 +1,7 @@
 import {
   IsString,
   IsOptional,
+  Max,
   IsInt,
   Min,
   Matches,
@@ -25,9 +26,11 @@ export class CreateBrandDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   sortOrder!: number;
 
   @IsString()
+  @MaxLength(255)
   @Matches(
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     {
@@ -35,7 +38,8 @@ export class CreateBrandDto {
         "Keyword must contain only lowercase letters, numbers, and hyphens",
     },
   )
-  keyword!: string;
+  @IsOptional()
+  keyword?: string | null;
 }
 
 export class UpdateBrandDto {
@@ -55,10 +59,12 @@ export class UpdateBrandDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   sortOrder?: number;
 
   @IsString()
+  @MaxLength(255)
   @Matches(
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/,
     {
@@ -67,5 +73,5 @@ export class UpdateBrandDto {
     },
   )
   @IsOptional()
-  keyword?: string;
+  keyword?: string | null;
 }

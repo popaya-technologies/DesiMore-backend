@@ -8,6 +8,7 @@ import {
   UpdateParentCategoryDto,
 } from "../dto/parent-category.dto";
 import { ILike } from "typeorm";
+import { validationMessage } from "../utils/api-error";
 
 const parentCategoryRepository = AppDataSource.getRepository(ParentCategory);
 const categoryRepository = AppDataSource.getRepository(Category);
@@ -39,7 +40,7 @@ export const ParentCategoryController = {
 
       const errors = await validate(dto);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -200,7 +201,7 @@ export const ParentCategoryController = {
 
       const errors = await validate(dto);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

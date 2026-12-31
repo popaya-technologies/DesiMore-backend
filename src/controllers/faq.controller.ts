@@ -3,6 +3,7 @@ import { AppDataSource } from "../data-source";
 import { FAQ } from "../entities/faq.entity";
 import { CreateFaqDto, UpdateFaqDto } from "../dto/faq.dto";
 import { validate } from "class-validator";
+import { validationMessage } from "../utils/api-error";
 
 const faqRepository = AppDataSource.getRepository(FAQ);
 
@@ -16,7 +17,7 @@ export const FaqController = {
       const errors = await validate(faqData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -148,7 +149,7 @@ export const FaqController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

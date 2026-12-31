@@ -12,7 +12,7 @@ The API supports all eight tabs in the supplied product form. Source files remai
 - Discount groups are `default` and `wholesaler`. A user's wholesale group is derived from authenticated roles, not a client-supplied group.
 - Option weight adjustments are stored and snapshotted.
 - The stock status is a display label from the stock status table (`stockStatusId`, returned as `stockStatus: { id, name }`); it does not enable backorders. Retail `inStock` is derived from `quantity` (`quantity > 0`); any `inStock` sent by a client is ignored. Use `isActive` to switch a product off. Filter `GET /api/products` with `stockStatusId` (id or name). `subtractStock=false` disables retail quantity limits/deduction. Wholesale stock is checked only when an admin approves a request.
-- A product is sold wholesale only when `wholesalePrice` is above 0. Wholesalers browsing the store do not see other products, always get `inStock: true` for the rest, and get no stock amounts or stock status. `minPrice`, `maxPrice`, price sorting and `meta.maximumPrice` use `wholesalePrice` for them, and `inStock` and `stockStatusId` filters are ignored.
+- A product is sold wholesale only when `wholesalePrice` is above 0. Send `null` to remove the wholesale price. Wholesalers browsing the store do not see other products, always get `inStock: true` for the rest, and get no stock amounts or stock status. `minPrice`, `maxPrice`, price sorting and `meta.maximumPrice` use `wholesalePrice` for them, and `inStock` and `stockStatusId` filters are ignored.
 - Availability/discount dates are date-only `YYYY-MM-DD`, evaluated using the UTC calendar date. An omitted availability date means immediately available.
 
 ## Endpoints

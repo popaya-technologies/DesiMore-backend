@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  Max,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -26,6 +27,7 @@ export class CreateSystemLanguageDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   sortOrder?: number;
 
@@ -59,6 +61,7 @@ export class UpdateSystemLanguageDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   sortOrder?: number;
 

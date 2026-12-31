@@ -39,7 +39,9 @@
     "test:shipping": "node --test --test-isolation=none -r ts-node/register tests/shipping-service.test.js",
     "test:newsletter": "node --test --test-isolation=none -r ts-node/register tests/newsletter-service.test.js",
     "test:coupons": "node --test --test-isolation=none -r ts-node/register tests/coupon-service.test.js",
-    "test:review-content": "node --test --test-isolation=none -r ts-node/register tests/review-content.test.js"
+    "test:review-content": "node --test --test-isolation=none -r ts-node/register tests/review-content.test.js",
+    "test:categories": "node --test --test-isolation=none -r ts-node/register tests/category-seo.test.js",
+    "test:admin-crud": "node --test --test-isolation=none -r ts-node/register tests/admin-crud.test.js"
   },
   "keywords": [],
   "author": "",

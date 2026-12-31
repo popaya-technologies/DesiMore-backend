@@ -7,6 +7,7 @@ import {
   CreateStoreLocationDto,
   UpdateStoreLocationDto,
 } from "../dto/store-location.dto";
+import { validationMessage } from "../utils/api-error";
 
 const storeLocationRepository =
   AppDataSource.getRepository(StoreLocation);
@@ -44,7 +45,7 @@ export const StoreLocationController = {
       );
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -239,7 +240,7 @@ export const StoreLocationController = {
       );
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

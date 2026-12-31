@@ -8,12 +8,22 @@ import {
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
 import { ApplyCouponDto } from "../dto/coupon.dto";
-import { ApiError, respondError } from "../utils/api-error";
+import { ApiError, respondError, validationMessage } from "../utils/api-error";
 import { CartType } from "../entities/cart.entity";
 import { loadCart } from "../services/cart.service";
 import { calculateCoupon } from "../services/coupon.service";
 
 const couponRepository = AppDataSource.getRepository(Coupon);
+
+// Codes are matched ignoring case at checkout, so they must be unique the same way.
+const isCodeTaken = async (code: string, excludeId?: string) => {
+  const query = couponRepository
+    .createQueryBuilder("row")
+    .where("LOWER(TRIM(row.code)) = LOWER(TRIM(:code))", { code });
+  if (excludeId) query.andWhere("row.id != :excludeId", { excludeId });
+  return query.getExists();
+};
+const CODE_TAKEN_MESSAGE = "A coupon with this code already exists";
 
 export const CouponController = {
   createCoupon: async (
@@ -28,7 +38,12 @@ export const CouponController = {
       const errors = await validate(couponData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
+        return;
+      }
+
+      if (await isCodeTaken(couponData.code)) {
+        res.status(409).json({ message: CODE_TAKEN_MESSAGE });
         return;
       }
 
@@ -219,7 +234,7 @@ export const CouponController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -228,6 +243,13 @@ export const CouponController = {
       }
 
       if (updateData.code !== undefined) {
+        if (
+          updateData.code.trim() !== coupon.code &&
+          (await isCodeTaken(updateData.code, coupon.id))
+        ) {
+          res.status(409).json({ message: CODE_TAKEN_MESSAGE });
+          return;
+        }
         coupon.code = updateData.code.trim();
       }
 
@@ -315,6 +337,12 @@ export const CouponController = {
 
       res.status(204).send();
     } catch (error) {
+      if ((error as any)?.code === "23503") {
+        res.status(409).json({
+          message: "This coupon has been used on orders and cannot be deleted. Disable it instead.",
+        });
+        return;
+      }
       console.error(error);
 
       res.status(500).json({

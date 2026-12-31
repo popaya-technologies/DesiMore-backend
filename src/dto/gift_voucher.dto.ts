@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   MaxLength,
+  Max,
   Min,
   IsIn,
 } from "class-validator";
@@ -41,6 +42,7 @@ export class CreateGiftVoucherDto {
 
   @IsNumber()
   @Min(0)
+  @Max(9999999999.99)
   amount!: number;
 
   @IsBoolean()
@@ -85,6 +87,7 @@ export class UpdateGiftVoucherDto {
 
   @IsNumber()
   @Min(0)
+  @Max(9999999999.99)
   @IsOptional()
   amount?: number;
 

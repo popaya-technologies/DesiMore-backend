@@ -8,6 +8,7 @@ import {
   UpdateStockStatusDto,
 } from "../dto/stock-status.dto";
 import { Product } from "../entities/product.entity";
+import { validationMessage } from "../utils/api-error";
 
 export class StockStatusController {
   static async createStockStatus(
@@ -26,7 +27,7 @@ export class StockStatusController {
 
       if (errors.length) {
         res.status(400).json({
-          message: "Validation failed",
+          message: validationMessage(errors),
           errors: errors.flatMap((error) => Object.values(error.constraints ?? {})),
         });
         return;
@@ -190,7 +191,7 @@ export class StockStatusController {
 
       if (errors.length) {
         res.status(400).json({
-          message: "Validation failed",
+          message: validationMessage(errors),
           errors: errors.flatMap((error) => Object.values(error.constraints ?? {})),
         });
         return;

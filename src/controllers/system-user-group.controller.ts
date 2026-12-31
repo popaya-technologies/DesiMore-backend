@@ -8,6 +8,7 @@ import {
   CreateSystemUserGroupDto,
   UpdateSystemUserGroupDto,
 } from "../dto/system-user-group.dto";
+import { validationMessage } from "../utils/api-error";
 
 const systemUserGroupRepository =
   AppDataSource.getRepository(SystemUserGroup);
@@ -38,7 +39,7 @@ export const SystemUserGroupController = {
       const errors = await validate(systemUserGroupData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -225,7 +226,7 @@ export const SystemUserGroupController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

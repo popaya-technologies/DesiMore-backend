@@ -1,6 +1,7 @@
 import {
   IsBoolean,
   IsIn,
+  Max,
   IsInt,
   IsNumber,
   IsOptional,
@@ -28,10 +29,12 @@ export class CreateCouponDto {
 
   @IsNumber()
   @Min(0)
+  @Max(9999999999.99)
   discount!: number;
 
   @IsNumber()
   @Min(0)
+  @Max(9999999999.99)
   totalAmount!: number;
 
   @IsBoolean()
@@ -62,10 +65,12 @@ export class CreateCouponDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   usesPerCoupon!: number;
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   usesPerCustomer!: number;
 
   @IsBoolean()
@@ -91,11 +96,13 @@ export class UpdateCouponDto {
 
   @IsNumber()
   @Min(0)
+  @Max(9999999999.99)
   @IsOptional()
   discount?: number;
 
   @IsNumber()
   @Min(0)
+  @Max(9999999999.99)
   @IsOptional()
   totalAmount?: number;
 
@@ -129,11 +136,13 @@ export class UpdateCouponDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   usesPerCoupon?: number;
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   usesPerCustomer?: number;
 

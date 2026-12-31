@@ -9,6 +9,7 @@ import {
 import { Store } from "../entities/store.entity";
 import { SeoUrl } from "../entities/seo-url.entity";
 import { LanguageTranslation } from "../entities/language-translation.entity";
+import { validationMessage } from "../utils/api-error";
 
 export class SystemLanguageController {
   private static repository() {
@@ -43,7 +44,7 @@ export class SystemLanguageController {
 
       if (errors.length > 0) {
         res.status(400).json({
-          message: "Validation failed",
+          message: validationMessage(errors),
           errors,
         });
         return;
@@ -273,7 +274,7 @@ export class SystemLanguageController {
 
       if (errors.length > 0) {
         res.status(400).json({
-          message: "Validation failed",
+          message: validationMessage(errors),
           errors,
         });
         return;

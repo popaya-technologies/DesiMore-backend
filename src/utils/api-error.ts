@@ -1,4 +1,5 @@
 import { Response } from "express";
+import { ValidationError } from "class-validator";
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -8,6 +9,16 @@ export class ApiError extends Error {
     super(message);
   }
 }
+// The first problem found by class-validator, as text a form can show.
+export const validationMessage = (errors: ValidationError[]): string => {
+  for (const error of errors) {
+    const message =
+      Object.values(error.constraints ?? {})[0] ??
+      (error.children?.length ? validationMessage(error.children) : "");
+    if (message) return message;
+  }
+  return errors.length ? "Validation failed" : "";
+};
 export const respondError = (res: Response, error: any) => {
   if (error instanceof ApiError) {
     res

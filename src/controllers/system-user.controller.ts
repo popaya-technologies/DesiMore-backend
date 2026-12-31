@@ -6,7 +6,10 @@ import { SystemUserGroup } from "../entities/system-user-group.entity";
 import {
   CreateSystemUserDto,
   UpdateSystemUserDto,
+  USERNAME_MESSAGE,
+  USERNAME_PATTERN,
 } from "../dto/system-user.dto";
+import { validationMessage } from "../utils/api-error";
 
 const systemUserRepository = AppDataSource.getRepository(SystemUser);
 const systemUserGroupRepository = AppDataSource.getRepository(SystemUserGroup);
@@ -40,7 +43,7 @@ export const SystemUserController = {
       const errors = await validate(systemUserData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -294,7 +297,7 @@ export const SystemUserController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -367,6 +370,15 @@ export const SystemUserController = {
       const username = updateData.username
         .trim()
         .toLowerCase();
+
+      // A saved username from before this rule stays valid until it is changed.
+      if (
+        username !== systemUser.username.toLowerCase() &&
+        !USERNAME_PATTERN.test(username)
+      ) {
+        res.status(400).json({ message: USERNAME_MESSAGE });
+        return;
+      }
 
       const email = updateData.email
         .trim()

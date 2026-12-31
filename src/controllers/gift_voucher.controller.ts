@@ -8,13 +8,23 @@ import {
 } from "../dto/gift_voucher.dto";
 import { validate } from "class-validator";
 import { plainToInstance } from "class-transformer";
-import { ApiError, respondError } from "../utils/api-error";
+import { ApiError, respondError, validationMessage } from "../utils/api-error";
 import { CartType } from "../entities/cart.entity";
 import { loadCart } from "../services/cart.service";
 import { calculateCoupon } from "../services/coupon.service";
 import { calculateGiftVoucher } from "../services/gift-voucher.service";
 
 const giftVoucherRepository = AppDataSource.getRepository(GiftVoucher);
+
+// Codes are matched ignoring case at checkout, so they must be unique the same way.
+const isCodeTaken = async (code: string, excludeId?: string) => {
+  const query = giftVoucherRepository
+    .createQueryBuilder("row")
+    .where("LOWER(TRIM(row.code)) = LOWER(TRIM(:code))", { code });
+  if (excludeId) query.andWhere("row.id != :excludeId", { excludeId });
+  return query.getExists();
+};
+const CODE_TAKEN_MESSAGE = "A gift voucher with this code already exists";
 
 export const GiftVoucherController = {
   applyGiftVoucher: async (req: Request, res: Response): Promise<void> => {
@@ -59,7 +69,12 @@ export const GiftVoucherController = {
       const errors = await validate(giftVoucherData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
+        return;
+      }
+
+      if (await isCodeTaken(giftVoucherData.code)) {
+        res.status(409).json({ message: CODE_TAKEN_MESSAGE });
         return;
       }
 
@@ -194,11 +209,18 @@ export const GiftVoucherController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
       if (updateData.code !== undefined) {
+        if (
+          updateData.code.trim() !== giftVoucher.code &&
+          (await isCodeTaken(updateData.code, giftVoucher.id))
+        ) {
+          res.status(409).json({ message: CODE_TAKEN_MESSAGE });
+          return;
+        }
         giftVoucher.code = updateData.code.trim();
       }
 

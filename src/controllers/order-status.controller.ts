@@ -9,6 +9,7 @@ import {
   CreateOrderStatusDto,
   UpdateOrderStatusDto,
 } from "../dto/order-status.dto";
+import { validationMessage } from "../utils/api-error";
 
 export class OrderStatusController {
   static async createOrderStatus(
@@ -25,7 +26,7 @@ export class OrderStatusController {
 
       if (errors.length) {
         res.status(400).json({
-          message: "Validation failed",
+          message: validationMessage(errors),
           errors: errors.flatMap((error) => Object.values(error.constraints ?? {})),
         });
         return;
@@ -251,7 +252,7 @@ export class OrderStatusController {
 
       if (errors.length) {
         res.status(400).json({
-          message: "Validation failed",
+          message: validationMessage(errors),
           errors: errors.flatMap((error) => Object.values(error.constraints ?? {})),
         });
         return;

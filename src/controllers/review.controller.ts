@@ -12,6 +12,7 @@ import {
   UpdateReviewDto,
 } from "../dto/review.dto";
 import { hasBadWords, stripHtml } from "../utils/review-content";
+import { validationMessage } from "../utils/api-error";
 
 // Fields only the review's creator may change. Anyone else with admin review
 // access may only toggle isActive.
@@ -48,7 +49,7 @@ export class ReviewController {
       const errors = await validate(dto);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -333,7 +334,7 @@ export class ReviewController {
       const errors = await validate(dto);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -425,7 +426,7 @@ export class ReviewController {
       Object.assign(dto, req.body);
       const errors = await validate(dto);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

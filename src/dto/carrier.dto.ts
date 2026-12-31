@@ -1,6 +1,7 @@
 import {
   IsString,
   IsOptional,
+  Max,
   IsInt,
   IsBoolean,
   IsUrl,
@@ -15,6 +16,7 @@ export class CreateCarrierDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   trackingNoLength!: number;
 
   @IsString()
@@ -25,10 +27,11 @@ export class CreateCarrierDto {
   @IsUrl()
   @IsOptional()
   @MaxLength(500)
-  carrierUrl?: string;
+  carrierUrl?: string | null;
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   sortOrder!: number;
 
   @IsBoolean()
@@ -44,6 +47,7 @@ export class UpdateCarrierDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   trackingNoLength?: number;
 
@@ -55,10 +59,11 @@ export class UpdateCarrierDto {
   @IsUrl()
   @IsOptional()
   @MaxLength(500)
-  carrierUrl?: string;
+  carrierUrl?: string | null;
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   sortOrder?: number;
 

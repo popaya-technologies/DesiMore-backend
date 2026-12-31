@@ -469,6 +469,10 @@ test("optional wholesale and brand fields preserve defaults and partial update b
     assert.equal(saved.wholesaleQuantity, product.wholesaleQuantity);
     assert.equal(saved.brand?.id ?? null, product.brandId);
   }
+  const cleared = await call("patch", "/api/products/" + full.id)
+    .send({ wholesalePrice: null, discounts: [] });
+  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
+  assert.equal(cleared.body.wholesalePrice, null);
 });
 test("validation rejects malformed fields, missing required fields, aliases and invalid dates", async () => {
   const invalid = [

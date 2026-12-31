@@ -3,7 +3,9 @@ import { AppDataSource } from "../data-source";
 import { Brand } from "../entities/brand.entity";
 import { CreateBrandDto, UpdateBrandDto } from "../dto/brand.dto";
 import { validate } from "class-validator";
+import { seoKeywordFromTitle } from "../services/product.service";
 import { ILike } from "typeorm";
+import { validationMessage } from "../utils/api-error";
 
 const brandRepository = AppDataSource.getRepository(Brand);
 
@@ -26,9 +28,21 @@ const isNameTaken = async (name: string, exceptId?: string) => {
 const isUniqueViolation = (error: any) =>
   error?.code === "23505" || error?.driverError?.code === "23505";
 
-// The first validation message, so the admin can show it.
-const firstMessage = (errors: any[]) =>
-  Object.values(errors[0]?.constraints ?? {})[0] ?? "Invalid brand details";
+// An empty SEO keyword is made from the brand name: "Eris & Co" -> "eris-co",
+// then "eris-co-2" and so on when it is already used.
+const generateKeyword = async (name: string, brandId?: string) => {
+  const base = seoKeywordFromTitle(name).slice(0, 240).replace(/-+$/, "");
+  let keyword = base;
+  for (let suffix = 2; ; suffix++) {
+    const taken = await brandRepository.findOne({ where: { keyword } });
+    if (!taken || taken.id === brandId) return keyword;
+    keyword = `${base}-${suffix}`;
+  }
+};
+// "" and spaces become null, so validation skips them.
+const clearBlankKeyword = (data: CreateBrandDto | UpdateBrandDto) => {
+  if (typeof data.keyword === "string" && !data.keyword.trim()) data.keyword = null;
+};
 
 export const BrandController = {
   createBrand: async (req: Request, res: Response) => {
@@ -37,11 +51,12 @@ export const BrandController = {
 
       Object.assign(brandData, req.body);
       brandData.name = tidyName(brandData.name) as string;
+      clearBlankKeyword(brandData);
 
       const errors = await validate(brandData);
 
       if (errors.length > 0) {
-        res.status(400).json({ message: firstMessage(errors), errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -51,6 +66,8 @@ export const BrandController = {
         });
         return;
       }
+
+      brandData.keyword ??= await generateKeyword(brandData.name);
 
       const existingKeyword = await brandRepository.findOne({
         where: {
@@ -158,11 +175,12 @@ export const BrandController = {
 
       Object.assign(updateData, req.body);
       if (updateData.name !== undefined) updateData.name = tidyName(updateData.name) as string;
+      clearBlankKeyword(updateData);
 
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ message: firstMessage(errors), errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -188,6 +206,10 @@ export const BrandController = {
       if (updateData.sortOrder !== undefined) {
         brand.sortOrder = updateData.sortOrder;
       }
+
+      if (updateData.keyword === null)
+        updateData.keyword =
+          brand.keyword || (await generateKeyword(brand.name, brand.id));
 
       if (updateData.keyword !== undefined) {
         const existingKeyword = await brandRepository.findOne({

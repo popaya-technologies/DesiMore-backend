@@ -6,6 +6,7 @@ import {
   UpdateVoucherThemeDto,
 } from "../dto/voucher_theme.dto";
 import { validate } from "class-validator";
+import { validationMessage } from "../utils/api-error";
 
 const voucherThemeRepository = AppDataSource.getRepository(VoucherTheme);
 
@@ -19,7 +20,7 @@ export const VoucherThemeController = {
       const errors = await validate(voucherThemeData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -127,7 +128,7 @@ export const VoucherThemeController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

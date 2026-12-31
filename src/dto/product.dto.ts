@@ -146,11 +146,12 @@ export class CreateProductDto {
   @Min(0)
   @Max(99999999.99)
   discountPrice?: number | null;
-  @ValidateIf(optional)
+  // null means the product is not sold wholesale.
+  @ValidateIf(nullable)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   @Max(99999999.99)
-  wholesalePrice?: number;
+  wholesalePrice?: number | null;
   @ValidateIf(nullable)
   @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)

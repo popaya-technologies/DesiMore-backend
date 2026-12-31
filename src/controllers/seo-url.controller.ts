@@ -5,6 +5,7 @@ import { CreateSeoUrlDto, UpdateSeoUrlDto } from "../dto/seo-url.dto";
 import { validate } from "class-validator";
 import { isUUID } from "class-validator";
 import { SystemLanguage } from "../entities/system-language.entity";
+import { validationMessage } from "../utils/api-error";
 
 const seoUrlRepository = AppDataSource.getRepository(SeoUrl);
 
@@ -28,7 +29,7 @@ export const SeoUrlController = {
       const errors = await validate(seoUrlData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -219,7 +220,7 @@ export const SeoUrlController = {
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

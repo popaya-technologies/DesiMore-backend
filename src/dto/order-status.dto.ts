@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  Max,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -29,6 +30,7 @@ export class CreateOrderStatusDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   sortOrder!: number;
 
   @IsBoolean()
@@ -61,6 +63,7 @@ export class UpdateOrderStatusDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   sortOrder?: number;
 

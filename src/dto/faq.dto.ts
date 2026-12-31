@@ -1,6 +1,7 @@
 import {
   IsString,
   IsOptional,
+  Max,
   IsInt,
   IsBoolean,
   Min,
@@ -17,6 +18,7 @@ export class CreateFaqDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   sortOrder!: number;
 
   @IsBoolean()
@@ -36,6 +38,7 @@ export class UpdateFaqDto {
 
   @IsInt()
   @Min(0)
+  @Max(2147483647)
   @IsOptional()
   sortOrder?: number;
 

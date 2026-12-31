@@ -13,6 +13,33 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
   `/catalog/Fish Curry Masala.jpg`, can be saved again. They returned 400 with
   `Invalid asset URL`. Spaces are accepted only in `/catalog/` and `/uploads/` paths, which
   also applies to download URLs.
+- Deleting a coupon that was used, or a customer who has orders or an approval request,
+  returns 409 with the reason instead of 500.
+- Values too long or too large for the database return 400 instead of 500 for brands,
+  categories, parent categories, system users, coupons, gift vouchers, carriers, FAQs, order
+  statuses and languages. System user names and usernames can have up to 50 characters.
+- A category and its SEO URL are saved together. When the SEO URL could not be saved, the
+  API returned an error but kept the category. A keyword used by a page returns 409 with
+  `This SEO keyword is already used by a page`.
+- Deleting a category removes it and its SEO URL together, so a failed delete no longer breaks
+  its link. A category used only by deleted products returns 409 with the reason instead of
+  500.
+- A carrier's URL can be cleared. An empty `carrierUrl` returned 400.
+- A system user whose saved username has characters that are no longer allowed can be edited
+  without changing the username.
+
+### Changed
+
+- `metaTitle` and `keyword` are optional when creating or editing a category. An empty
+  `metaTitle` becomes the category name. An empty `keyword` keeps the saved one, or is made
+  from the name (`Rice & Flour` becomes `rice-flour`, then `rice-flour-2` if it is taken).
+  Fields left out of an edit are not changed.
+- `wholesalePrice` accepts `null` on products, meaning the product is not sold wholesale.
+- `keyword` is optional on brands. An empty one keeps the saved keyword, or is made from the
+  name.
+- Validation errors (400) in the admin modules include a `message` naming the first problem.
+  Some returned only `errors`, or the message `Validation failed`.
+- Coupon and gift voucher codes must be unique, ignoring capitals (409).
 
 ## 2026-12-30
 

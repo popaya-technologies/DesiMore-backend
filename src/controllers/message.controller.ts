@@ -11,6 +11,7 @@ import {
 import { presentProducts, wholesaleViewWhere } from "./product.controller";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
+import { validationMessage } from "../utils/api-error";
 
 const messageRepository = AppDataSource.getRepository(Message);
 const productRepository = AppDataSource.getRepository(Product);
@@ -48,7 +49,7 @@ export const MessageController = {
       const dto = plainToInstance(UpsertMessageDto, req.body);
       const errors = await validate(dto, VALIDATION_OPTIONS);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -96,7 +97,7 @@ export const MessageController = {
       });
       const errors = await validate(dto, VALIDATION_OPTIONS);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -225,7 +226,7 @@ export const MessageController = {
       const dto = plainToInstance(LinkProductsDto, req.body);
       const errors = await validate(dto, VALIDATION_OPTIONS);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -274,7 +275,7 @@ export const MessageController = {
       const dto = plainToInstance(SetProductsDto, req.body);
       const errors = await validate(dto, VALIDATION_OPTIONS);
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

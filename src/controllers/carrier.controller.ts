@@ -6,6 +6,7 @@ import {
   UpdateCarrierDto,
 } from "../dto/carrier.dto";
 import { validate } from "class-validator";
+import { validationMessage } from "../utils/api-error";
 
 const carrierRepository = AppDataSource.getRepository(Carrier);
 
@@ -15,11 +16,13 @@ export const CarrierController = {
       const carrierData = new CreateCarrierDto();
 
       Object.assign(carrierData, req.body);
+      // An empty URL clears it; it must not be checked as a URL.
+      if (carrierData.carrierUrl === "") carrierData.carrierUrl = null;
 
       const errors = await validate(carrierData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -148,11 +151,13 @@ export const CarrierController = {
       const updateData = new UpdateCarrierDto();
 
       Object.assign(updateData, req.body);
+      // An empty URL clears it; it must not be checked as a URL.
+      if (updateData.carrierUrl === "") updateData.carrierUrl = null;
 
       const errors = await validate(updateData);
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 
@@ -170,7 +175,7 @@ export const CarrierController = {
 
       if (updateData.carrierUrl !== undefined) {
         carrier.carrierUrl =
-          updateData.carrierUrl.trim() || null;
+          updateData.carrierUrl?.trim() || null;
       }
 
       if (updateData.sortOrder !== undefined) {

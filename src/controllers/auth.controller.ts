@@ -887,6 +887,12 @@ export const AuthController = {
         data: { id },
       });
     } catch (error) {
+      if ((error as any)?.code === "23503") {
+        res.status(409).json({
+          message: "This customer has orders or an approval request and cannot be deleted.",
+        });
+        return;
+      }
       console.error("Error deleting user:", error);
       res.status(500).json({
         message: "Internal server error",
