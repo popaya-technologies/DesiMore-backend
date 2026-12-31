@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { validate } from "class-validator";
+import { isUUID, validate } from "class-validator";
 import { Brackets } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { Review } from "../entities/review.entity";
@@ -284,6 +284,12 @@ export class ReviewController {
   ): Promise<void> {
     try {
       const { id } = req.params;
+
+      // A malformed id is "not found", not a database error.
+      if (!isUUID(id)) {
+        res.status(404).json({ message: "Review not found" });
+        return;
+      }
 
       const review = await reviewRepository.findOne({
         where: { id },

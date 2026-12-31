@@ -16,6 +16,9 @@ const RESERVED_KEYWORDS = new Set([
   "api", "catalog", "file", "uploads",
 ]);
 
+export const RESERVED_KEYWORD_MESSAGE = "This URL is used by a website page. Choose another.";
+export const isReservedKeyword = (keyword: string) => RESERVED_KEYWORDS.has(keyword);
+
 const isKeywordTaken = async (keyword: string, categoryId?: string) => {
   if (RESERVED_KEYWORDS.has(keyword)) return true;
   const [category, seoUrls, page] = await Promise.all([
@@ -42,4 +45,17 @@ export const generateCategoryKeyword = async (
   for (let suffix = 2; await isKeywordTaken(keyword, categoryId); suffix++)
     keyword = `${base}-${suffix}`;
   return keyword;
+};
+
+// A free slug made from the name: "rice", then "rice-2" and so on. The slug is set
+// once and never changes on rename, so an old name's slug stays taken.
+export const generateCategorySlug = async (name: string) => {
+  const repository = AppDataSource.getRepository(Category);
+  const base =
+    name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "").slice(0, 240) ||
+    "category";
+  let slug = base;
+  for (let suffix = 2; (await repository.count({ where: { slug } })) > 0; suffix++)
+    slug = `${base}-${suffix}`;
+  return slug;
 };

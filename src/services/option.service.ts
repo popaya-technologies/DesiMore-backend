@@ -1,8 +1,10 @@
+import { EntityManager } from "typeorm";
 import { randomUUID } from "crypto";
 import { plainToInstance } from "class-transformer";
 import { isDateString, validate } from "class-validator";
 import { AppDataSource } from "../data-source";
 import { CatalogOption } from "../entities/option.entity";
+import { ProductOption } from "../entities/product-option.entity";
 import { CATALOG_OPTION_TYPES, CreateOptionDto, UpdateOptionDto } from "../dto/option.dto";
 import { ApiError } from "../utils/api-error";
 
@@ -47,6 +49,29 @@ export async function validateOption(input: unknown, creating: boolean) {
   }
   return dto;
 }
+// Products keep a copy of the option name and of each value's name. After a
+// rename, those copies are updated so products, the store and the cart show the
+// new names without every product being saved again.
+async function syncProductOptions(manager: EntityManager, option: CatalogOption) {
+  const names = new Map(option.values.map((row) => [row.id, row.name]));
+  const repo = manager.getRepository(ProductOption);
+  const rows = await repo.find({ where: { optionId: option.id } });
+  const changed = rows.filter((row) => {
+    let dirty = false;
+    if (row.name !== option.name) {
+      row.name = option.name;
+      dirty = true;
+    }
+    row.values = (row.values ?? []).map((value) => {
+      const name = value.optionValueId ? names.get(value.optionValueId) : undefined;
+      if (name === undefined || name === value.value) return value;
+      dirty = true;
+      return { ...value, value: name };
+    });
+    return dirty;
+  });
+  if (changed.length) await repo.save(changed);
+}
 export function optionResponse(option: CatalogOption) {
   return { ...option, values: [...option.values].sort((a, b) => a.sortOrder - b.sortOrder) };
 }
@@ -87,7 +112,9 @@ export class OptionService {
         const choice = ["select", "radio", "checkbox"].includes(option.type);
         if (choice && !option.values.length) throw new ApiError(400, "Choice options require at least one value");
         if (!choice && option.values.length) throw new ApiError(400, "This option type requires an empty values array");
-        return optionResponse(await repo.save(option));
+        const saved = await repo.save(option);
+        if (existing && assignments.length) await syncProductOptions(manager, saved);
+        return optionResponse(saved);
       });
     } catch (error) {
       if (error.code === "23505") throw new ApiError(409, "Option name already exists");

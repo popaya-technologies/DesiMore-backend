@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { validate } from "class-validator";
+import { isUUID, validate } from "class-validator";
 import { AppDataSource } from "../data-source";
 import { ParentCategory } from "../entities/parent-category.entity";
 import { Category } from "../entities/category.entity";
@@ -89,6 +89,11 @@ export const ParentCategoryController = {
 
   getParentCategoryById: async (req: Request, res: Response) => {
     try {
+      // A malformed id is "not found", not a database error.
+      if (!isUUID(req.params.id)) {
+        res.status(404).json({ message: "Parent category not found" });
+        return;
+      }
       const parentCategory = await parentCategoryRepository.findOne({
         where: { id: req.params.id },
         relations: ["categories"],

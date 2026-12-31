@@ -4,11 +4,16 @@ import { AppDataSource } from "../data-source";
 import { Category } from "../entities/category.entity";
 import { ParentCategory } from "../entities/parent-category.entity";
 import { CreateCategoryDto, UpdateCategoryDto } from "../dto/category.dto";
-import { validate } from "class-validator";
+import { isUUID, validate } from "class-validator";
 import * as XLSX from "xlsx";
 import { SeoUrl } from "../entities/seo-url.entity";
 import { getDefaultSystemLanguage } from "../services/system-language.service";
-import { generateCategoryKeyword } from "../services/category-seo.service";
+import {
+  generateCategoryKeyword,
+  generateCategorySlug,
+  isReservedKeyword,
+  RESERVED_KEYWORD_MESSAGE,
+} from "../services/category-seo.service";
 import { Page } from "../entities/page.entity";
 import { validationMessage } from "../utils/api-error";
 
@@ -158,6 +163,12 @@ export const CategoryController = {
       categoryDto.metaTitle ??= categoryDto.name;
       categoryDto.keyword ??= await generateCategoryKeyword(categoryDto.name);
 
+      // A typed SEO URL must not take a storefront page's address.
+      if (isReservedKeyword(categoryDto.keyword)) {
+        res.status(400).json({ message: RESERVED_KEYWORD_MESSAGE });
+        return;
+      }
+
       const existingKeyword = await categoryRepository.findOne({
         where: {
           keyword: categoryDto.keyword,
@@ -203,6 +214,8 @@ export const CategoryController = {
 
       const category = categoryRepository.create({
         name: categoryDto.name,
+        // Unique even when an old (renamed) category still holds this name's slug.
+        slug: await generateCategorySlug(categoryDto.name),
         description: categoryDto.description ?? null,
         image: categoryDto.image ?? null,
         isActive: categoryDto.isActive ?? true,
@@ -421,6 +434,11 @@ export const CategoryController = {
 
   getCategoryById: async (req: Request, res: Response) => {
     try {
+      // A malformed id is "not found", not a database error.
+      if (!isUUID(req.params.id)) {
+        res.status(404).json({ message: "Category not found" });
+        return;
+      }
       const category = await categoryRepository.findOne({
         where: { id: req.params.id },
         relations: ["parentCategory"],
@@ -500,6 +518,17 @@ export const CategoryController = {
       if (categoryDto.keyword === null)
         categoryDto.keyword =
           category.keyword || (await generateCategoryKeyword(name, category.id));
+
+      // A typed SEO URL must not take a storefront page's address.
+      if (
+        categoryDto.keyword !== undefined &&
+        categoryDto.keyword !== null &&
+        categoryDto.keyword !== category.keyword &&
+        isReservedKeyword(categoryDto.keyword)
+      ) {
+        res.status(400).json({ message: RESERVED_KEYWORD_MESSAGE });
+        return;
+      }
 
       // Check duplicate SEO keyword
       if (categoryDto.keyword !== undefined) {

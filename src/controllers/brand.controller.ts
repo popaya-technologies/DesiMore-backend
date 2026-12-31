@@ -2,7 +2,8 @@ import { Request, Response } from "express";
 import { AppDataSource } from "../data-source";
 import { Brand } from "../entities/brand.entity";
 import { CreateBrandDto, UpdateBrandDto } from "../dto/brand.dto";
-import { validate } from "class-validator";
+import { isUUID, validate } from "class-validator";
+import { Product } from "../entities/product.entity";
 import { seoKeywordFromTitle } from "../services/product.service";
 import { ILike } from "typeorm";
 import { validationMessage } from "../utils/api-error";
@@ -133,6 +134,11 @@ export const BrandController = {
 
   getBrandById: async (req: Request, res: Response) => {
     try {
+      // A malformed id is "not found", not a database error.
+      if (!isUUID(req.params.id)) {
+        res.status(404).json({ message: "Brand not found" });
+        return;
+      }
       const brand = await brandRepository.findOne({
         where: {
           id: req.params.id,
@@ -158,6 +164,10 @@ export const BrandController = {
 
   updateBrand: async (req: Request, res: Response) => {
     try {
+      if (!isUUID(req.params.id)) {
+        res.status(404).json({ message: "Brand not found" });
+        return;
+      }
       const brand = await brandRepository.findOne({
         where: {
           id: req.params.id,
@@ -246,6 +256,10 @@ export const BrandController = {
 
   deleteBrand: async (req: Request, res: Response) => {
     try {
+      if (!isUUID(req.params.id)) {
+        res.status(404).json({ message: "Brand not found" });
+        return;
+      }
       const brand = await brandRepository.findOne({
         where: {
           id: req.params.id,
@@ -255,6 +269,19 @@ export const BrandController = {
       if (!brand) {
         res.status(404).json({
           message: "Brand not found",
+        });
+        return;
+      }
+
+      // Products would silently lose their brand, so a brand in use is kept.
+      const productCount = await AppDataSource.getRepository(Product).count({
+        where: { brand: { id: brand.id } },
+      });
+      if (productCount > 0) {
+        res.status(409).json({
+          message: `Cannot delete this brand because ${productCount} ${
+            productCount === 1 ? "product uses" : "products use"
+          } it`,
         });
         return;
       }
