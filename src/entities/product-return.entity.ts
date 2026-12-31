@@ -2,15 +2,36 @@ import {
   Column,
   CreateDateColumn,
   Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from "typeorm";
+import { Order } from "./order.entity";
+import { ProductReturnItem } from "./product-return-item.entity";
 
 @Entity("product_returns")
 export class ProductReturn {
   @PrimaryGeneratedColumn("uuid")
   id!: string;
 
+  // Null for returns typed in by hand before returns were linked to orders.
+  @ManyToOne(() => Order, { nullable: true, onDelete: "SET NULL" })
+  @JoinColumn({ name: "linkedOrderId" })
+  linkedOrder!: Order | null;
+
+  @Index()
+  @Column({ type: "uuid", nullable: true })
+  linkedOrderId!: string | null;
+
+  @OneToMany(() => ProductReturnItem, (item) => item.productReturn, {
+    cascade: true,
+  })
+  items!: ProductReturnItem[];
+
+  // The order number as text.
   @Column({ type: "varchar", length: 100 })
   orderId!: string;
 

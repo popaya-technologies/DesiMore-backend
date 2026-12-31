@@ -87,7 +87,7 @@ export class Product {
   @Column({ type: "decimal", nullable: true, precision: 10, scale: 2 })
   wholesaleHeight: number | null;
 
-  @Column({ type: "decimal", nullable: true, precision: 10, scale: 2 })
+  @Column({ type: "decimal", nullable: true, precision: 11, scale: 3 })
   wholesaleWeight: number | null;
 
   @Column({ type: "varchar", default: "inch", length: 20 })
@@ -151,7 +151,7 @@ export class Product {
   @Column({ type: "integer", nullable: true })
   unitsPerCarton: number | null;
 
-  @Column({ type: "decimal", precision: 10, scale: 2, nullable: true })
+  @Column({ type: "decimal", precision: 11, scale: 3, nullable: true })
   weight: number | null;
 
   @Column({ type: "decimal", precision: 10, scale: 2, nullable: true })

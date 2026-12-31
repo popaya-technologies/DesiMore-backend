@@ -8,6 +8,7 @@ const router = Router();
 router.post(
   "/",
   authenticate,
+  requireStaff,
   checkPermission("product_return", "create"),
   ProductReturnController.createProductReturn,
 );
@@ -22,6 +23,14 @@ router.get(
 );
 
 router.get(
+  "/order/:orderId",
+  authenticate,
+  requireStaff,
+  checkPermission("product_return", "read"),
+  ProductReturnController.getReturnableOrder,
+);
+
+router.get(
   "/:id",
   authenticate,
   requireStaff,
@@ -32,6 +41,7 @@ router.get(
 router.put(
   "/:id",
   authenticate,
+  requireStaff,
   checkPermission("product_return", "update"),
   ProductReturnController.updateProductReturn,
 );
@@ -39,6 +49,7 @@ router.put(
 router.delete(
   "/:id",
   authenticate,
+  requireStaff,
   checkPermission("product_return", "delete"),
   ProductReturnController.deleteProductReturn,
 );

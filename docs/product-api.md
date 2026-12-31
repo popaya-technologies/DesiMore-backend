@@ -71,7 +71,7 @@ Ties are broken by product id so pages are stable. Any other value is rejected w
 
 Create requires title, model, metaTitle, price, quantity, and at least one category. Description is optional and defaults to an empty string. Wholesale price, wholesale quantity, and manufacturer/brand are optional: omitted wholesalePrice remains null, wholesaleQuantity defaults to 0, and the Brand relation remains null. Supplied values still undergo the existing validation. PATCH can disable a product with only `{ "isActive": false }`; omitted wholesale and brand fields remain unchanged.
 
-Accepted aliases: `productName → title`, `description → summary`, `manufacturerId → brandId`, `boxQuantity → unitsPerCarton`. Conflicting aliases are rejected. The existing `discountPrice`, `inStock`, `images`, and `package` fields remain supported.
+Accepted aliases: `productName → title`, `description → summary`, `manufacturerId → brandId`, `boxQuantity → unitsPerCarton`. Conflicting aliases are rejected. The existing `discountPrice`, `inStock`, `images`, and `package` fields remain supported. Send `discountPrice: null` to remove a discount (0 makes the product free); leaving it out of an update keeps the saved one.
 
 See [product-create.example.json](product-create.example.json) for a complete request. Replace manufacturer/category UUID placeholders with IDs from the lookup endpoints before sending it.
 
@@ -119,7 +119,7 @@ Use IDs returned by the product details/edit response. Required options are enfo
 
 Identical product/option selections merge into one cart line. Different selections stay separate. Product and option stock limits account for combined lines. Minimum quantities and discount thresholds apply per cart line.
 
-Active discount rules are matched by customer group and date, then ordered by largest qualifying quantity, lowest priority number, and lowest price. The selected discount is a replacement unit/box price, not a percentage. Option adjustments are added afterward. If no rule matches, retail uses `discountPrice ?? price`; wholesale uses `wholesalePrice`.
+Active discount rules are matched by customer group and date, then ordered by largest qualifying quantity, lowest priority number, and lowest price. The selected discount is a replacement unit/box price, not a percentage. Option adjustments are added afterward. If no rule matches, retail uses `discountPrice` when it is set (0 makes the product free) and `price` otherwise; wholesale uses `wholesalePrice`.
 
 Discount limits: `quantity` 1 to 99,999, `priority` 0 to 999, `price` at least 0.01 with up to 2 decimals. A discount for the `Wholesaler` customer group must be lower than `wholesalePrice` (per box); any other group's must be lower than `price`. This is also checked when a product's price changes without `discounts` in the request.
 

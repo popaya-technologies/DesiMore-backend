@@ -4,6 +4,18 @@ The changelog baseline is commit 4a57c3f. Project history prior to this commit i
 
 ## 2026-12-30
 
+### Changed
+
+- Product returns only keep a record: staff add one for a delivered order and then change
+  its status. Refunds, stock, gift vouchers and exchanges are handled by hand, and no email
+  is sent. `PUT /api/product-returns/:id` accepts only `returnStatus`, which is also
+  required when adding a return. See `docs/product-return-api.md`.
+- `GET /api/product-returns` accepts `returnStatus`.
+
+### Removed
+
+- `POST /api/product-returns/:id/complete` and `/:id/reject`.
+
 ### Fixed
 
 - A card charge confirmed after staff cancelled the order no longer brings the order back.
@@ -33,6 +45,12 @@ version: every order and payment query reads its columns.
 Run migration `AddPendingRefund1793318400000` before starting this version: every
 payment query reads its column.
 
+Run migration `LinkReturnsToOrders1793404800000` before starting this version: every
+product return query reads its columns.
+
+Run migration `AllowFreeProductsAndThreeDecimalWeights1793491200000` before starting this
+version: without it, products saved earlier with a `discountPrice` of 0 become free.
+
 ### Added
 
 - Staff can create an order for a guest without an account with
@@ -56,6 +74,10 @@ payment query reads its column.
 
 ### Changed
 
+- Product returns are made for a delivered order and can hold several of its items, or
+  all of them. `POST /api/product-returns` takes `orderId` (the order's ID) and `items`;
+  customer and product details are copied from the order, and a quantity cannot be more
+  than was bought. Older returns are kept. See `docs/product-return-api.md`.
 - `PUT /api/orders/:id/status` only moves an order forward (pending, confirmed,
   processing, shipped, delivered; steps can be skipped) and returns 400 with the reason
   otherwise. Statuses added by an admin follow their sort order, always before
@@ -63,7 +85,8 @@ payment query reads its column.
   orders need not be. It returns 409 when the order was changed in the meantime.
 - Staff can cancel an unpaid order until it is shipped, including one in `processing`.
 - `GET /api/orders/admin/:id` also returns `nextStatuses`, `isSentOut` and `payment`
-  (amount, refunded amount and pending refund).
+  (amount, refunded amount and pending refund). `GET /api/wholesale-orders/:id` returns
+  `nextStatuses` to staff.
 - `search` on `GET /api/orders/admin` also matches the name, email and phone on
   the order's billing and shipping address, not only the order number.
 - `search` and `customer` on `GET /api/cancelled-orders` also match the billing
@@ -116,12 +139,19 @@ payment query reads its column.
 - Refunding a payment made while the Authorize.net account was in Test Mode
   (transaction ID `0`) returns 400 "This was a test payment, so there is nothing to
   refund" instead of the gateway's "The credit card number is invalid".
+- Creating, editing and deleting product returns is limited to staff, like viewing them.
+  Empty (`null`) values and invalid IDs no longer return 500, and `limit` is at most 100.
 - Refunds are saved in the order history with the staff member's name, and the customer
   gets an email. The refund response has `notification`: `sent` or `failed`.
 - Cancelling an order whose payment is `refunded` keeps that payment status.
 - Setting an order's payment status to `refunded` returns its gift voucher amount.
 - Cancelling an order no longer re-enables a gift voucher an admin had disabled.
 - Coupons limited to categories work at checkout, not only in the cart.
+- Product, wholesale and option value weights accept up to 3 decimals instead of 2.
+- A `discountPrice` of 0 makes a product free; `null` means no discount. The migration
+  changes existing zeros to `null`, so those products keep their regular price.
+  Spreadsheet imports with 0 in `discountPrice` now make the product free: leave the
+  cell empty for no discount.
 - For wholesalers, price filters, price sorting and `maximumPrice` use the wholesale
   price instead of the retail price.
 - One unavailable cart item no longer blocks adding or changing other items, for

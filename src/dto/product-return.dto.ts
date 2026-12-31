@@ -1,52 +1,23 @@
+import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  ArrayUnique,
+  IsArray,
   IsBoolean,
-  IsDateString,
-  IsEmail,
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
+  Matches,
   MaxLength,
   Min,
+  ValidateNested,
 } from "class-validator";
 
-export class CreateProductReturnDto {
-  @IsString()
-  @MaxLength(100)
-  orderId!: string;
-
-  @IsOptional()
-  @IsDateString()
-  orderDate?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  customer?: string;
-
-  @IsString()
-  @MaxLength(255)
-  firstName!: string;
-
-  @IsString()
-  @MaxLength(255)
-  lastName!: string;
-
-  @IsEmail()
-  @MaxLength(255)
-  email!: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  telephone?: string;
-
-  @IsString()
-  @MaxLength(500)
-  product!: string;
-
-  @IsString()
-  @MaxLength(255)
-  model!: string;
+export class ReturnItemDto {
+  @IsUUID()
+  orderItemId!: string;
 
   @IsInt()
   @Min(1)
@@ -55,96 +26,36 @@ export class CreateProductReturnDto {
   @IsOptional()
   @IsString()
   @MaxLength(100)
-  returnReason?: string;
-
-  @IsBoolean()
-  opened!: boolean;
-
-  @IsOptional()
-  @IsString()
-  comment?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  returnAction?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  returnStatus?: string;
-}
-
-export class UpdateProductReturnDto {
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  orderId?: string;
-
-  @IsOptional()
-  @IsDateString()
-  orderDate?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  customer?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  firstName?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  lastName?: string;
-
-  @IsOptional()
-  @IsEmail()
-  @MaxLength(255)
-  email?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(50)
-  telephone?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(500)
-  product?: string;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  model?: string;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  quantity?: number;
-
-  @IsOptional()
-  @IsString()
-  @MaxLength(100)
-  returnReason?: string;
+  returnReason?: string | null;
 
   @IsOptional()
   @IsBoolean()
   opened?: boolean;
+}
 
-  @IsOptional()
+export class UpdateProductReturnDto {
   @IsString()
-  comment?: string;
-
-  @IsOptional()
-  @IsString()
+  @Matches(/\S/, { message: "Choose a return status" })
   @MaxLength(100)
-  returnAction?: string;
+  returnStatus!: string;
+}
+
+export class CreateProductReturnDto extends UpdateProductReturnDto {
+  @IsUUID()
+  orderId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: "Choose at least one item to return" })
+  @ArrayMaxSize(500)
+  @ArrayUnique((item: ReturnItemDto) => item?.orderItemId, {
+    message: "Each item can be listed only once",
+  })
+  @ValidateNested({ each: true })
+  @Type(() => ReturnItemDto)
+  items!: ReturnItemDto[];
 
   @IsOptional()
   @IsString()
-  @MaxLength(100)
-  returnStatus?: string;
+  @MaxLength(10000)
+  comment?: string | null;
 }

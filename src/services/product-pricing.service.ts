@@ -74,6 +74,9 @@ export const pricingContextFor = (manager: EntityManager, user: any) =>
   resolvePricingContext(manager, user?.customerGroupId, isWholesaler(user));
 export const roundMoney = (value: number) =>
   Math.round((value + Number.EPSILON) * 100) / 100;
+// Weights keep up to 3 decimals.
+export const roundWeight = (value: number) =>
+  Math.round((value + Number.EPSILON) * 1000) / 1000;
 export const freight = (value: number) =>
   value >= 3500
     ? 0
@@ -88,6 +91,14 @@ export const freight = (value: number) =>
             : value > 0
               ? 199
               : 0;
+// Retail price without customer group discounts. An empty discounted price
+// means the product has no discount; 0 means it is free.
+export const retailPrice = (
+  product: Pick<Product, "price" | "discountPrice">,
+) =>
+  product.discountPrice === null || product.discountPrice === undefined
+    ? product.price
+    : product.discountPrice;
 export const effectivePrice = (
   product: Product,
   quantity: number,
@@ -115,7 +126,7 @@ export const effectivePrice = (
     : Number(
         wholesale
           ? product.wholesalePrice
-          : (product.discountPrice ?? product.price),
+          : retailPrice(product),
       );
   if (wholesale && !isSoldWholesale(product))
     throw new ApiError(400, "Product is not available for wholesale");
@@ -208,7 +219,7 @@ export const quoteProduct = (
       name: option.name,
       ...(choice ? { valueIds: ids, values } : { text }),
       priceAdjustment: roundMoney(priceDelta),
-      weightAdjustment: roundMoney(weightDelta),
+      weightAdjustment: roundWeight(weightDelta),
     });
   }
   const price = roundMoney(
@@ -219,7 +230,7 @@ export const quoteProduct = (
   return {
     price,
     selectedOptions: snapshot,
-    weight: roundMoney(
+    weight: roundWeight(
       Number(wholesale ? product.wholesaleWeight || 0 : product.weight || 0) +
         weight,
     ),

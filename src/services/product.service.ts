@@ -26,7 +26,7 @@ import {
   findDefaultCustomerGroupId,
   resolveCustomerGroups,
 } from "./customer-group.service";
-import { computeInStock } from "./product-pricing.service";
+import { computeInStock, retailPrice } from "./product-pricing.service";
 
 // Finds a stock status by id or name (any case); null if none matches.
 export const findStockStatus = async (
@@ -413,7 +413,7 @@ export const productResponse = (product: Product, admin = false): any => {
   );
   const result: any = {
     ...data,
-    discountPrice: data.discountPrice ?? data.price,
+    discountPrice: retailPrice(data),
     tag: data.tag ?? null,
     categoryIds: categories.map((c) => c.id),
     stockStatus: stockStatus

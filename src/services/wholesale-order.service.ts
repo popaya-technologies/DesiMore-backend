@@ -42,6 +42,9 @@ const TRANSITIONS: Record<
   [WholesaleOrderRequestStatus.REJECTED]: [],
   [WholesaleOrderRequestStatus.DELIVERED]: [],
 };
+export const wholesaleNextStatuses = (status: WholesaleOrderRequestStatus) =>
+  TRANSITIONS[status] ?? [];
+
 // Places a request without checking or taking stock; that happens on approval.
 export const createWholesaleRequest = async (userId: string, input: any) => {
   const dto = plainToInstance(CreateWholesaleOrderRequestDto, input);

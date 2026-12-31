@@ -3,6 +3,7 @@ import {
   createWholesaleRequest,
   changeWholesaleStatus,
   getWholesaleStock,
+  wholesaleNextStatuses,
 } from "../services/wholesale-order.service";
 import { ApiError, respondError } from "../utils/api-error";
 import { isWholesaler } from "../services/product-pricing.service";
@@ -221,7 +222,12 @@ export const WholesaleOrderController = {
 
       res.status(200).json({
         ...formatWholesaleRequestResponse(request),
-        ...(canReadAll ? { stock: await getWholesaleStock(id) } : {}),
+        ...(canReadAll
+          ? {
+              stock: await getWholesaleStock(id),
+              nextStatuses: wholesaleNextStatuses(request.status),
+            }
+          : {}),
       });
     } catch (error) {
       console.error("Get wholesale request error:", error);

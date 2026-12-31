@@ -57,7 +57,7 @@ export class OptionValueDto {
   @Exclude({ toClassOnly: true }) private points?: unknown;
   @ValidateIf(optional) @IsIn(["+", "-"]) weightPrefix?: "+" | "-";
   @ValidateIf(optional)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   @Max(99999999.99)
   weight?: number;
@@ -152,7 +152,7 @@ export class CreateProductDto {
   @Max(99999999.99)
   wholesalePrice?: number;
   @ValidateIf(nullable)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   @Max(99999999.99)
   weight?: number | null;
@@ -172,7 +172,7 @@ export class CreateProductDto {
   @Max(99999999.99)
   height?: number | null;
   @ValidateIf(nullable)
-  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   @Max(99999999.99)
   wholesaleWeight?: number | null;
