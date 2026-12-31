@@ -20,6 +20,17 @@ const readFields = (body: any) => {
   return fields;
 };
 
+const NAME_TAKEN_MESSAGE = "A parent category with this name already exists";
+
+// Ignores capitals and surrounding spaces. Pass excludeId to skip the category being edited.
+const isNameTaken = (name: string, excludeId?: string) => {
+  const query = parentCategoryRepository
+    .createQueryBuilder("parentCategory")
+    .where("LOWER(TRIM(parentCategory.name)) = LOWER(TRIM(:name))", { name });
+  if (excludeId) query.andWhere("parentCategory.id != :excludeId", { excludeId });
+  return query.getExists();
+};
+
 export const ParentCategoryController = {
   createParentCategory: async (req: Request, res: Response) => {
     try {
@@ -32,11 +43,20 @@ export const ParentCategoryController = {
         return;
       }
 
+      if (await isNameTaken(dto.name)) {
+        res.status(409).json({ message: NAME_TAKEN_MESSAGE });
+        return;
+      }
+
       const parentCategory = parentCategoryRepository.create(dto);
       await parentCategoryRepository.save(parentCategory);
 
       res.status(201).json(parentCategory);
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.code === "23505") {
+        res.status(409).json({ message: NAME_TAKEN_MESSAGE });
+        return;
+      }
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
     }
@@ -184,11 +204,25 @@ export const ParentCategoryController = {
         return;
       }
 
+      // An unchanged name is always allowed, even if an older category has a similar one.
+      if (
+        dto.name &&
+        dto.name !== parentCategory.name &&
+        (await isNameTaken(dto.name, parentCategory.id))
+      ) {
+        res.status(409).json({ message: NAME_TAKEN_MESSAGE });
+        return;
+      }
+
       Object.assign(parentCategory, dto);
       await parentCategoryRepository.save(parentCategory);
 
       res.status(200).json(parentCategory);
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.code === "23505") {
+        res.status(409).json({ message: NAME_TAKEN_MESSAGE });
+        return;
+      }
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
     }

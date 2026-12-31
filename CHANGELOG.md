@@ -2,6 +2,18 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2026-12-31
+
+### Fixed
+
+- Creating or editing a parent category with a name that another one already has returns
+  409 with `A parent category with this name already exists` instead of 500. Capitals and
+  spaces at the start or end are ignored.
+- Products whose image filenames contain spaces, for example
+  `/catalog/Fish Curry Masala.jpg`, can be saved again. They returned 400 with
+  `Invalid asset URL`. Spaces are accepted only in `/catalog/` and `/uploads/` paths, which
+  also applies to download URLs.
+
 ## 2026-12-30
 
 ### Changed

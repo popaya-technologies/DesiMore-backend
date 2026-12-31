@@ -276,14 +276,17 @@ export const cleanRichText = (value: string) =>
     allowProtocolRelative: false,
   });
 export const validateAssetUrl = (value: string) => {
+  // Imported catalog files can have plain spaces in their names.
+  const isLocal =
+    typeof value === "string" && /^\/(uploads|catalog)\//.test(value);
   if (
     typeof value !== "string" ||
     value.length > 2048 ||
-    /[\\\s\x00-\x1f]/.test(value)
+    /[\\\s\x00-\x1f]/.test(isLocal ? value.replace(/ /g, "") : value)
   )
     throw new ApiError(400, "Invalid asset URL");
   if (
-    /^\/(uploads|catalog)\//.test(value) &&
+    isLocal &&
     !value.includes("..") &&
     !/%2e|%2f|%5c/i.test(value)
   )

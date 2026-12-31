@@ -420,6 +420,28 @@ test("partial updates preserve omitted data, switch main image, and clear nested
   assert.deepEqual(cleared.body.attributes, []);
   assert.equal(cleared.body.brandId, null);
 });
+test("local image paths may contain spaces, other unsafe image URLs are rejected", () => {
+  const { validateAssetUrl } = require("../src/services/product.service");
+  for (const url of [
+    "/catalog/Fish Curry Masala.jpg",
+    "/uploads/my image.png",
+    "https://example.com/image.jpg",
+  ])
+    assert.doesNotThrow(() => validateAssetUrl(url), url);
+  for (const url of [
+    "https://example.com/my image.jpg",
+    "/catalog/tab\there.jpg",
+    "/catalog/line\nbreak.jpg",
+    "/catalog/back\\slash.jpg",
+    "/catalog/../secret file.jpg",
+    "/catalog/%2e%2e/secret file.jpg",
+    " /catalog/image.jpg",
+    "/other/my image.jpg",
+    "NULL",
+    null,
+  ])
+    assert.throws(() => validateAssetUrl(url), { status: 400 }, String(url));
+});
 test("optional wholesale and brand fields preserve defaults and partial update behavior", async () => {
   for (const field of ["wholesalePrice", "wholesaleQuantity", "brandId"]) {
     const product = await create({ [field]: undefined });
