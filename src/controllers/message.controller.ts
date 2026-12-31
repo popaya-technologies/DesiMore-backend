@@ -40,6 +40,8 @@ const resolveProducts = async (productIds: string[]) => {
   return { products, missing };
 };
 
+const KEY_TAKEN = "Key already exists. Use a different key.";
+
 export const MessageController = {
   upsertMessage: async (req: Request, res: Response) => {
     try {
@@ -54,6 +56,13 @@ export const MessageController = {
         where: { key: dto.key },
       });
 
+      // Adding (POST) must not overwrite a message that already has this key;
+      // PUT keeps the replace-if-it-exists behaviour.
+      if (existing && req.method === "POST") {
+        res.status(409).json({ message: KEY_TAKEN });
+        return;
+      }
+
       if (existing) {
         existing.message = dto.message;
         await messageRepository.save(existing);
@@ -67,7 +76,12 @@ export const MessageController = {
       });
       await messageRepository.save(created);
       res.status(201).json(created);
-    } catch (error) {
+    } catch (error: any) {
+      // Two saves of the same new key at once: the second answers 409, not 500.
+      if (error?.code === "23505" || error?.driverError?.code === "23505") {
+        res.status(409).json({ message: KEY_TAKEN });
+        return;
+      }
       console.error(error);
       res.status(500).json({ message: "Internal server error" });
     }
