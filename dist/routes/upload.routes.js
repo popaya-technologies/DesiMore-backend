@@ -18,6 +18,7 @@ const path_1 = __importDefault(require("path"));
 const fs_1 = require("fs");
 const crypto_1 = require("crypto");
 const auth_middleware_1 = require("../middlewares/auth.middleware");
+const rate_limit_middleware_1 = require("../middlewares/rate-limit.middleware");
 const rbac_middleware_1 = require("../middlewares/rbac.middleware");
 const upload_management_controller_1 = require("../controllers/upload-management.controller");
 const upload_config_1 = require("../utils/upload-config");
@@ -88,7 +89,7 @@ const router = (0, express_1.Router)();
 router.get("/", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkPermission)("upload", "read"), upload_management_controller_1.UploadManagementController.list);
 router.delete("/bulk", auth_middleware_1.authenticate, (0, rbac_middleware_1.checkPermission)("upload", "delete"), upload_management_controller_1.UploadManagementController.remove);
 // Single image: used by the admin and by customers for product "file" options.
-router.post("/image", auth_middleware_1.authenticate, upload.fields([
+router.post("/image", auth_middleware_1.authenticate, rate_limit_middleware_1.shopperUploadLimiter, upload.fields([
     { name: "file", maxCount: 1 },
     { name: "image", maxCount: 1 },
 ]), (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {

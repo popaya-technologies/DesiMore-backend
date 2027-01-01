@@ -14,6 +14,7 @@ const data_source_1 = require("../data-source");
 const carrier_entity_1 = require("../entities/carrier.entity");
 const carrier_dto_1 = require("../dto/carrier.dto");
 const class_validator_1 = require("class-validator");
+const api_error_1 = require("../utils/api-error");
 const carrierRepository = data_source_1.AppDataSource.getRepository(carrier_entity_1.Carrier);
 exports.CarrierController = {
     createCarrier: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -21,9 +22,12 @@ exports.CarrierController = {
         try {
             const carrierData = new carrier_dto_1.CreateCarrierDto();
             Object.assign(carrierData, req.body);
+            // An empty URL clears it; it must not be checked as a URL.
+            if (carrierData.carrierUrl === "")
+                carrierData.carrierUrl = null;
             const errors = yield (0, class_validator_1.validate)(carrierData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const carrier = carrierRepository.create({
@@ -103,6 +107,7 @@ exports.CarrierController = {
         }
     }),
     updateCarrier: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         try {
             const carrier = yield carrierRepository.findOne({
                 where: {
@@ -117,9 +122,12 @@ exports.CarrierController = {
             }
             const updateData = new carrier_dto_1.UpdateCarrierDto();
             Object.assign(updateData, req.body);
+            // An empty URL clears it; it must not be checked as a URL.
+            if (updateData.carrierUrl === "")
+                updateData.carrierUrl = null;
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.name !== undefined) {
@@ -133,7 +141,7 @@ exports.CarrierController = {
             }
             if (updateData.carrierUrl !== undefined) {
                 carrier.carrierUrl =
-                    updateData.carrierUrl.trim() || null;
+                    ((_a = updateData.carrierUrl) === null || _a === void 0 ? void 0 : _a.trim()) || null;
             }
             if (updateData.sortOrder !== undefined) {
                 carrier.sortOrder = updateData.sortOrder;

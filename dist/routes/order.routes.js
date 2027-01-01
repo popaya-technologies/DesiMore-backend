@@ -8,7 +8,7 @@ const router = (0, express_1.Router)();
 // Admin order listing
 router.get("/admin", auth_middleware_1.authenticate, rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("order", "read"), order_controller_1.OrderController.adminGetAllOrders);
 router.get("/admin/:id", auth_middleware_1.authenticate, rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("order", "read"), order_controller_1.OrderController.adminGetOrderById);
-router.post("/", auth_middleware_1.authenticate, order_controller_1.OrderController.createOrder);
+router.post("/", auth_middleware_1.authenticate, rbac_middleware_1.rejectWholesaler, order_controller_1.OrderController.createOrder);
 router.get("/", auth_middleware_1.authenticate, order_controller_1.OrderController.getUserOrders);
 router.get("/:id", auth_middleware_1.authenticate, order_controller_1.OrderController.getOrder);
 router.put("/:id/status", auth_middleware_1.authenticate, rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("order", "update"), order_controller_1.OrderController.updateOrderStatus);

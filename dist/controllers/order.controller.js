@@ -9,8 +9,9 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.OrderController = void 0;
+exports.OrderController = exports.actorDetails = void 0;
 const order_service_1 = require("../services/order.service");
+const gift_voucher_service_1 = require("../services/gift-voucher.service");
 const api_error_1 = require("../utils/api-error");
 const data_source_1 = require("../data-source");
 const order_entity_1 = require("../entities/order.entity");
@@ -20,6 +21,8 @@ const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
 const typeorm_1 = require("typeorm");
 const cancelled_order_entity_1 = require("../entities/cancelled-order.entity");
+const payment_entity_1 = require("../entities/payment.entity");
+const order_status_flow_service_1 = require("../services/order-status-flow.service");
 const email_1 = require("../utils/email");
 const orderRepository = data_source_1.AppDataSource.getRepository(order_entity_1.Order);
 const actorDetails = (user) => {
@@ -32,6 +35,7 @@ const actorDetails = (user) => {
         createdByAccountType: (_d = user === null || user === void 0 ? void 0 : user.accountType) !== null && _d !== void 0 ? _d : "user",
     });
 };
+exports.actorDetails = actorDetails;
 const escapeHtml = (value) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
 function notifyStatusChange(order, statusName, comment) {
     return __awaiter(this, void 0, void 0, function* () {
@@ -46,6 +50,9 @@ function notifyStatusChange(order, statusName, comment) {
         });
     });
 }
+// Matches the name, email or phone inside an order's address column.
+const addressMatches = (search) => (0, typeorm_1.Raw)((column) => `(CONCAT_WS(' ', ${column} ->> 'firstName', ${column} ->> 'lastName') ILIKE :search
+        OR ${column} ->> 'email' ILIKE :search OR ${column} ->> 'phone' ILIKE :search)`, { search });
 const buildDateRange = (from, to) => {
     if (!from && !to)
         return undefined;
@@ -80,7 +87,7 @@ exports.OrderController = {
     // Admin: Get all users' orders
     adminGetAllOrders: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { page = 1, limit = 10, status, from, to, search: q } = req.query;
+            const { page = 1, limit = 10, status, from, to, search: q, guest } = req.query;
             const currentPage = Math.max(parseInt(page, 10) || 1, 1);
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (currentPage - 1) * take;
@@ -101,11 +108,20 @@ exports.OrderController = {
             if (dateRange) {
                 where.createdAt = dateRange;
             }
-            if (typeof q === "string" && q.trim()) {
-                where.orderNumber = (0, typeorm_1.ILike)(`%${q.trim()}%`);
-            }
+            // Guest orders are the orders without a user.
+            if (guest === "true")
+                where.userId = (0, typeorm_1.IsNull)();
+            else if (guest === "false")
+                where.userId = (0, typeorm_1.Not)((0, typeorm_1.IsNull)());
+            const search = typeof q === "string" && q.trim() ? `%${q.trim()}%` : null;
             const [orders, total] = yield orderRepository.findAndCount({
-                where,
+                where: search
+                    ? [
+                        Object.assign(Object.assign({}, where), { orderNumber: (0, typeorm_1.ILike)(search) }),
+                        Object.assign(Object.assign({}, where), { billingAddress: addressMatches(search) }),
+                        Object.assign(Object.assign({}, where), { shippingAddress: addressMatches(search) }),
+                    ]
+                    : where,
                 relations: ["items", "user"],
                 order: { createdAt: "DESC" },
                 skip,
@@ -142,7 +158,21 @@ exports.OrderController = {
                 where: { orderId: order.id },
                 order: { createdAt: "DESC", id: "DESC" },
             });
-            res.status(200).json(Object.assign(Object.assign({}, order), { history }));
+            const statuses = yield (0, order_status_flow_service_1.loadOrderStatuses)(data_source_1.AppDataSource.manager);
+            // Only what staff need to refund; the gateway's raw answer stays out.
+            const payment = yield data_source_1.AppDataSource.getRepository(payment_entity_1.Payment).findOne({
+                where: { orderId: order.id },
+                select: [
+                    "id",
+                    "status",
+                    "amount",
+                    "refundedAmount",
+                    "pendingRefund",
+                    "transactionId",
+                ],
+            });
+            res.status(200).json(Object.assign(Object.assign({}, order), { history,
+                payment, nextStatuses: (0, order_status_flow_service_1.nextStatuses)(order, statuses), isSentOut: (0, order_status_flow_service_1.isSentOut)(order.status, statuses) }));
         }
         catch (error) {
             console.error(error);
@@ -196,8 +226,14 @@ exports.OrderController = {
             if (dateRange) {
                 where.createdAt = dateRange;
             }
+            // Checkouts with a declined card are kept as cancelled orders for staff only.
+            const placed = [Object.assign(Object.assign({}, where), { paymentStatus: (0, typeorm_1.Not)(order_entity_1.PaymentStatus.FAILED) })];
+            if (!status)
+                placed.push(Object.assign(Object.assign({}, where), { status: (0, typeorm_1.Not)(order_entity_1.OrderStatus.CANCELLED) }));
+            else if (status !== order_entity_1.OrderStatus.CANCELLED)
+                placed.push(where);
             const [orders, total] = yield orderRepository.findAndCount({
-                where,
+                where: placed,
                 relations: ["items"],
                 order: { createdAt: "DESC" },
                 skip,
@@ -274,7 +310,7 @@ exports.OrderController = {
             }
             const previousStatus = order.status;
             const comment = (_b = (_a = updateDto.notes) === null || _a === void 0 ? void 0 : _a.trim()) !== null && _b !== void 0 ? _b : "";
-            const audit = actorDetails(req.user);
+            const audit = (0, exports.actorDetails)(req.user);
             let updatedOrder;
             let historyEntry;
             if (updateDto.status === order_entity_1.OrderStatus.CANCELLED) {
@@ -287,22 +323,23 @@ exports.OrderController = {
                     return;
                 }
             }
-            else if (order.status === order_entity_1.OrderStatus.CANCELLED ||
-                updateDto.status === order_entity_1.OrderStatus.REFUNDED) {
-                res
-                    .status(400)
-                    .json({
-                    message: "Use the payment refund flow; cancelled orders cannot be reopened",
-                });
-                return;
-            }
             else {
                 const result = yield data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
                     var _a, _b, _c, _d;
-                    order.status = updateDto.status;
+                    // Read again under a lock: a payment, refund or another staff member may
+                    // have changed the order.
+                    const locked = yield manager.getRepository(order_entity_1.Order).findOneOrFail({
+                        where: { id },
+                        lock: { mode: "pessimistic_write" },
+                    });
+                    if (locked.status !== previousStatus)
+                        throw new api_error_1.ApiError(409, "This order was changed in the meantime. Reload it and try again.");
+                    (0, order_status_flow_service_1.assertStatusChange)(locked, updateDto.status, yield (0, order_status_flow_service_1.loadOrderStatuses)(manager));
+                    locked.status = updateDto.status;
                     if (comment)
-                        order.notes = comment;
-                    const savedOrder = yield manager.getRepository(order_entity_1.Order).save(order);
+                        locked.notes = comment;
+                    const savedOrder = yield manager.getRepository(order_entity_1.Order).save(locked);
+                    savedOrder.items = order.items;
                     const historyRepository = manager.getRepository(cancelled_order_entity_1.OrderHistory);
                     const savedHistory = yield historyRepository.save(historyRepository.create(Object.assign({ orderId: order.id, previousStatus, status: updateDto.status, comment, customerNotified: false, override: false, carrierName: (_b = (_a = order.tracking) === null || _a === void 0 ? void 0 : _a.carrier) !== null && _b !== void 0 ? _b : null, trackingNumber: (_d = (_c = order.tracking) === null || _c === void 0 ? void 0 : _c.trackingNumber) !== null && _d !== void 0 ? _d : null }, audit)));
                     return { savedOrder, savedHistory };
@@ -328,8 +365,7 @@ exports.OrderController = {
             res.status(200).json(Object.assign(Object.assign({}, updatedOrder), { historyEntry, notification }));
         }
         catch (error) {
-            console.error(error);
-            res.status(500).json({ message: "Internal server error" });
+            (0, api_error_1.respondError)(res, error);
         }
     }),
     // Update payment status
@@ -346,24 +382,33 @@ exports.OrderController = {
                 res.status(400).json({ errors });
                 return;
             }
-            const order = yield orderRepository.findOne({
+            yield data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+                const order = yield manager.getRepository(order_entity_1.Order).findOne({
+                    where: { id },
+                    lock: { mode: "pessimistic_write" },
+                });
+                if (!order)
+                    throw new api_error_1.ApiError(404, "Order not found");
+                // The gift voucher amount goes back when the payment is refunded, and is
+                // taken again when an order it was returned for is paid after all.
+                if (updateDto.paymentStatus === order_entity_1.PaymentStatus.REFUNDED)
+                    yield (0, gift_voucher_service_1.returnGiftVoucher)(manager, order);
+                else if (updateDto.paymentStatus === order_entity_1.PaymentStatus.COMPLETED &&
+                    order.status !== order_entity_1.OrderStatus.CANCELLED)
+                    yield (0, gift_voucher_service_1.retakeGiftVoucher)(manager, order);
+                order.paymentStatus = updateDto.paymentStatus;
+                if (updateDto.transactionId) {
+                    order.transactionId = updateDto.transactionId;
+                }
+                yield manager.getRepository(order_entity_1.Order).save(order);
+            }));
+            res.status(200).json(yield orderRepository.findOne({
                 where: { id },
                 relations: ["items"],
-            });
-            if (!order) {
-                res.status(404).json({ message: "Order not found" });
-                return;
-            }
-            order.paymentStatus = updateDto.paymentStatus;
-            if (updateDto.transactionId) {
-                order.transactionId = updateDto.transactionId;
-            }
-            yield orderRepository.save(order);
-            res.status(200).json(order);
+            }));
         }
         catch (error) {
-            console.error(error);
-            res.status(500).json({ message: "Internal server error" });
+            (0, api_error_1.respondError)(res, error);
         }
     }),
     // Cancel order

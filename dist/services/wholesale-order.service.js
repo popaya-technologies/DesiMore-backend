@@ -9,7 +9,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.changeWholesaleStatus = exports.createWholesaleRequest = void 0;
+exports.changeWholesaleStatus = exports.getWholesaleStock = exports.createWholesaleRequest = exports.wholesaleNextStatuses = void 0;
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
 const data_source_1 = require("../data-source");
@@ -22,8 +22,30 @@ const wholesale_order_dto_1 = require("../dto/wholesale-order.dto");
 const api_error_1 = require("../utils/api-error");
 const cart_service_1 = require("./cart.service");
 const inventory_service_1 = require("./inventory.service");
+const product_entity_1 = require("../entities/product.entity");
+const typeorm_1 = require("typeorm");
 const reference_number_util_1 = require("../utils/reference-number.util");
 const product_pricing_service_1 = require("./product-pricing.service");
+const TRANSITIONS = {
+    [wholesale_order_request_entity_1.WholesaleOrderRequestStatus.PENDING]: [
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.APPROVED,
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.REJECTED,
+    ],
+    [wholesale_order_request_entity_1.WholesaleOrderRequestStatus.APPROVED]: [
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.PROCESSING,
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.DELIVERED,
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.REJECTED,
+    ],
+    [wholesale_order_request_entity_1.WholesaleOrderRequestStatus.PROCESSING]: [
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.DELIVERED,
+        wholesale_order_request_entity_1.WholesaleOrderRequestStatus.REJECTED,
+    ],
+    [wholesale_order_request_entity_1.WholesaleOrderRequestStatus.REJECTED]: [],
+    [wholesale_order_request_entity_1.WholesaleOrderRequestStatus.DELIVERED]: [],
+};
+const wholesaleNextStatuses = (status) => { var _a; return (_a = TRANSITIONS[status]) !== null && _a !== void 0 ? _a : []; };
+exports.wholesaleNextStatuses = wholesaleNextStatuses;
+// Places a request without checking or taking stock; that happens on approval.
 const createWholesaleRequest = (userId, input) => __awaiter(void 0, void 0, void 0, function* () {
     const dto = (0, class_transformer_1.plainToInstance)(wholesale_order_dto_1.CreateWholesaleOrderRequestDto, input);
     const errors = yield (0, class_validator_1.validate)(dto, {
@@ -50,7 +72,7 @@ const createWholesaleRequest = (userId, input) => __awaiter(void 0, void 0, void
         });
         if (!(cart === null || cart === void 0 ? void 0 : cart.items.length))
             throw new api_error_1.ApiError(400, "Cart is empty");
-        const inventoryReservations = yield (0, inventory_service_1.reserveCartInventory)(manager, cart, yield (0, product_pricing_service_1.resolvePricingContext)(manager, user.customerGroupId, true));
+        (0, cart_service_1.assertCartValid)((0, cart_service_1.repriceCart)(cart, yield (0, product_pricing_service_1.resolvePricingContext)(manager, user.customerGroupId, true)));
         const request = manager.getRepository(wholesale_order_request_entity_1.WholesaleOrderRequest).create({
             userId,
             requestNumber: yield (0, reference_number_util_1.generateWholesaleRequestNumber)(manager),
@@ -58,7 +80,7 @@ const createWholesaleRequest = (userId, input) => __awaiter(void 0, void 0, void
             billingAddress: dto.billingAddress || dto.shippingAddress,
             notes: dto.notes || null,
             status: wholesale_order_request_entity_1.WholesaleOrderRequestStatus.PENDING,
-            inventoryReservations,
+            inventoryReservations: [],
         });
         request.items = cart.items.map((item) => {
             const row = manager.getRepository(wholesale_order_item_entity_1.WholesaleOrderItem).create({
@@ -94,8 +116,29 @@ const createWholesaleRequest = (userId, input) => __awaiter(void 0, void 0, void
     }));
 });
 exports.createWholesaleRequest = createWholesaleRequest;
-const changeWholesaleStatus = (id, status, adminNotes) => __awaiter(void 0, void 0, void 0, function* () {
+// Boxes needed and left per product for a pending request, so an admin can see
+// shortages before approving. Null once stock was taken or the request is closed.
+const getWholesaleStock = (id) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    const request = yield data_source_1.AppDataSource.getRepository(wholesale_order_request_entity_1.WholesaleOrderRequest)
+        .createQueryBuilder("request")
+        .addSelect("request.inventoryReservations")
+        .leftJoinAndSelect("request.items", "item")
+        .where("request.id = :id", { id })
+        .getOne();
+    if ((request === null || request === void 0 ? void 0 : request.status) !== wholesale_order_request_entity_1.WholesaleOrderRequestStatus.PENDING ||
+        ((_a = request.inventoryReservations) === null || _a === void 0 ? void 0 : _a.length))
+        return null;
+    const products = yield data_source_1.AppDataSource.getRepository(product_entity_1.Product).find({
+        where: { id: (0, typeorm_1.In)(request.items.map((item) => item.productId)) },
+        relations: ["options"],
+    });
+    return (0, inventory_service_1.wholesaleStockLines)(request.items, new Map(products.map((product) => [product.id, product])));
+});
+exports.getWholesaleStock = getWholesaleStock;
+const changeWholesaleStatus = (id_1, status_1, adminNotes_1, ...args_1) => __awaiter(void 0, [id_1, status_1, adminNotes_1, ...args_1], void 0, function* (id, status, adminNotes, incrementStock = false) {
     return data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         const repo = manager.getRepository(wholesale_order_request_entity_1.WholesaleOrderRequest);
         const request = yield repo
             .createQueryBuilder("request")
@@ -105,17 +148,21 @@ const changeWholesaleStatus = (id, status, adminNotes) => __awaiter(void 0, void
             .getOne();
         if (!request)
             throw new api_error_1.ApiError(404, "Wholesale request not found");
-        const transitions = {
-            pending: ["approved", "rejected"],
-            approved: ["delivered", "rejected"],
-            rejected: [],
-            delivered: [],
-        };
-        if (request.status !== status &&
-            !transitions[request.status].includes(status))
-            throw new api_error_1.ApiError(400, "Invalid wholesale status transition");
+        const changed = request.status !== status;
+        if (changed && !TRANSITIONS[request.status].includes(status))
+            throw new api_error_1.ApiError(400, `Cannot change a wholesale request from ${request.status} to ${status}`);
         if (status === wholesale_order_request_entity_1.WholesaleOrderRequestStatus.REJECTED &&
-            request.status !== status) {
+            (changed || adminNotes !== undefined) &&
+            !(adminNotes === null || adminNotes === void 0 ? void 0 : adminNotes.trim()))
+            throw new api_error_1.ApiError(400, "adminNotes is required when rejecting a request");
+        // Requests placed while stock was still taken at placement already hold it.
+        if (changed &&
+            status === wholesale_order_request_entity_1.WholesaleOrderRequestStatus.APPROVED &&
+            !((_a = request.inventoryReservations) === null || _a === void 0 ? void 0 : _a.length))
+            request.inventoryReservations = yield (0, inventory_service_1.reserveWholesaleStock)(manager, yield manager
+                .getRepository(wholesale_order_item_entity_1.WholesaleOrderItem)
+                .findBy({ requestId: id }), incrementStock);
+        if (changed && status === wholesale_order_request_entity_1.WholesaleOrderRequestStatus.REJECTED) {
             yield (0, inventory_service_1.releaseInventory)(manager, request.inventoryReservations || []);
             request.inventoryReservations = [];
         }

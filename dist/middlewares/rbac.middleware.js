@@ -9,24 +9,37 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.checkPermission = exports.checkPermissionOnAny = exports.checkAnyPermission = exports.requireSuperAdmin = exports.requireStaff = void 0;
+exports.checkPermission = exports.checkPermissionOnAny = exports.checkAnyPermission = exports.requireSuperAdmin = exports.rejectWholesaler = exports.requireStaff = exports.isShopper = void 0;
 const rbac_service_1 = require("../services/rbac.service");
+const product_pricing_service_1 = require("../services/product-pricing.service");
 // Shopper roles carry some of the same permissions as staff (e.g. order:read for
 // their own orders), so staff-only routes must also reject them explicitly.
 const SHOPPER_ROLES = new Set(["user", "customer", "wholesaler"]);
+const isShopper = (user) => user.accountType !== "system-user" && SHOPPER_ROLES.has(String(user.userRole));
+exports.isShopper = isShopper;
 const requireStaff = (req, res, next) => {
     if (!req.user) {
         res.status(401).json({ message: "Unauthorized" });
         return;
     }
-    if (req.user.accountType !== "system-user" &&
-        SHOPPER_ROLES.has(String(req.user.userRole))) {
+    if ((0, exports.isShopper)(req.user)) {
         res.status(403).json({ message: "Forbidden" });
         return;
     }
     next();
 };
 exports.requireStaff = requireStaff;
+// Wholesalers order through /api/wholesale-orders, without payment or codes.
+const rejectWholesaler = (req, res, next) => {
+    if ((0, product_pricing_service_1.isWholesaler)(req.user)) {
+        res
+            .status(403)
+            .json({ message: "Retail checkout is not available for wholesale customers" });
+        return;
+    }
+    next();
+};
+exports.rejectWholesaler = rejectWholesaler;
 // Super admin only; staff permissions do not grant access.
 const requireSuperAdmin = (req, res, next) => {
     if (!req.user) {

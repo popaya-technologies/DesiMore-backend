@@ -15,12 +15,31 @@ const typeorm_1 = require("typeorm");
 const data_source_1 = require("../data-source");
 const review_entity_1 = require("../entities/review.entity");
 const product_entity_1 = require("../entities/product.entity");
+const product_visibility_service_1 = require("../services/product-visibility.service");
 const review_dto_1 = require("../dto/review.dto");
+const review_content_1 = require("../utils/review-content");
+const api_error_1 = require("../utils/api-error");
 // Fields only the review's creator may change. Anyone else with admin review
 // access may only toggle isActive.
 const AUTHOR_ONLY_FIELDS = ["author", "title", "text", "rating", "dateAdded"];
 const reviewRepository = data_source_1.AppDataSource.getRepository(review_entity_1.Review);
 const productRepository = data_source_1.AppDataSource.getRepository(product_entity_1.Product);
+// Strips HTML from a shopper's title and text in place. Returns why the review
+// cannot be saved, or null when it is fine.
+const cleanShopperReview = (dto) => {
+    for (const field of ["title", "text"]) {
+        const value = dto[field];
+        if (typeof value !== "string")
+            continue;
+        const cleaned = (0, review_content_1.stripHtml)(value);
+        if (!cleaned)
+            return `Review ${field} cannot be empty`;
+        if ((0, review_content_1.hasBadWords)(cleaned))
+            return `Your review ${field} contains inappropriate language. Please reword it and try again.`;
+        dto[field] = cleaned;
+    }
+    return null;
+};
 class ReviewController {
     static createReview(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -30,7 +49,7 @@ class ReviewController {
                 Object.assign(dto, req.body);
                 const errors = yield (0, class_validator_1.validate)(dto);
                 if (errors.length > 0) {
-                    res.status(400).json({ errors });
+                    res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                     return;
                 }
                 const productExists = yield productRepository.exists({
@@ -86,7 +105,6 @@ class ReviewController {
     }
     static submitProductReview(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
-            var _a;
             try {
                 const { productId } = req.params;
                 const user = req.user;
@@ -106,6 +124,11 @@ class ReviewController {
                     res.status(400).json({ message: "Please complete all required review fields", errors });
                     return;
                 }
+                const contentError = cleanShopperReview(dto);
+                if (contentError) {
+                    res.status(400).json({ message: contentError });
+                    return;
+                }
                 const author = [user.firstname, user.lastname].filter(Boolean).join(" ").trim() || user.username || user.email;
                 const review = reviewRepository.create({
                     author,
@@ -115,8 +138,8 @@ class ReviewController {
                     text: dto.text.trim(),
                     rating: dto.rating,
                     dateAdded: new Date().toISOString().slice(0, 10),
-                    // No approval step: reviews are live unless the author hides them.
-                    isActive: (_a = dto.isActive) !== null && _a !== void 0 ? _a : true,
+                    // No approval step: reviews are live until an admin hides them.
+                    isActive: true,
                 });
                 const savedReview = yield reviewRepository.save(review);
                 res.status(201).json({
@@ -235,6 +258,11 @@ class ReviewController {
         return __awaiter(this, void 0, void 0, function* () {
             try {
                 const { id } = req.params;
+                // A malformed id is "not found", not a database error.
+                if (!(0, class_validator_1.isUUID)(id)) {
+                    res.status(404).json({ message: "Review not found" });
+                    return;
+                }
                 const review = yield reviewRepository.findOne({
                     where: { id },
                     relations: {
@@ -274,7 +302,7 @@ class ReviewController {
                 Object.assign(dto, req.body);
                 const errors = yield (0, class_validator_1.validate)(dto);
                 if (errors.length > 0) {
-                    res.status(400).json({ errors });
+                    res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                     return;
                 }
                 // Admins edit the content of their own reviews and of legacy reviews
@@ -329,7 +357,7 @@ class ReviewController {
                     take: limit,
                 });
                 res.json({
-                    data: reviews,
+                    data: yield (0, product_visibility_service_1.rowsForShopper)(req.user, reviews),
                     meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
                 });
             }
@@ -354,7 +382,12 @@ class ReviewController {
                 Object.assign(dto, req.body);
                 const errors = yield (0, class_validator_1.validate)(dto);
                 if (errors.length > 0) {
-                    res.status(400).json({ errors });
+                    res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
+                    return;
+                }
+                const contentError = cleanShopperReview(dto);
+                if (contentError) {
+                    res.status(400).json({ message: contentError });
                     return;
                 }
                 if (dto.title !== undefined)
@@ -363,8 +396,7 @@ class ReviewController {
                     review.text = dto.text.trim();
                 if (dto.rating !== undefined)
                     review.rating = dto.rating;
-                if (dto.isActive !== undefined)
-                    review.isActive = dto.isActive;
+                // isActive is left alone, so a review hidden by an admin stays hidden.
                 res.json(yield reviewRepository.save(review));
             }
             catch (error) {

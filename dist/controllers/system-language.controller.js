@@ -17,6 +17,7 @@ const system_language_dto_1 = require("../dto/system-language.dto");
 const store_entity_1 = require("../entities/store.entity");
 const seo_url_entity_1 = require("../entities/seo-url.entity");
 const language_translation_entity_1 = require("../entities/language-translation.entity");
+const api_error_1 = require("../utils/api-error");
 class SystemLanguageController {
     static repository() {
         return data_source_1.AppDataSource.getRepository(system_language_entity_1.SystemLanguage);
@@ -42,7 +43,7 @@ class SystemLanguageController {
                 const errors = yield (0, class_validator_1.validate)(dto);
                 if (errors.length > 0) {
                     res.status(400).json({
-                        message: "Validation failed",
+                        message: (0, api_error_1.validationMessage)(errors),
                         errors,
                     });
                     return;
@@ -206,7 +207,7 @@ class SystemLanguageController {
                 const errors = yield (0, class_validator_1.validate)(dto);
                 if (errors.length > 0) {
                     res.status(400).json({
-                        message: "Validation failed",
+                        message: (0, api_error_1.validationMessage)(errors),
                         errors,
                     });
                     return;

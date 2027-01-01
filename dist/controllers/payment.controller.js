@@ -12,11 +12,13 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.PaymentController = void 0;
 const order_service_1 = require("../services/order.service");
 const api_error_1 = require("../utils/api-error");
+const product_pricing_service_1 = require("../services/product-pricing.service");
 const data_source_1 = require("../data-source");
 const order_entity_1 = require("../entities/order.entity");
 const payment_entity_1 = require("../entities/payment.entity");
 const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
+const order_controller_1 = require("./order.controller");
 const authorize_net_service_1 = require("../services/authorize-net.service");
 const payment_dto_1 = require("../dto/payment.dto");
 const orderRepository = data_source_1.AppDataSource.getRepository(order_entity_1.Order);
@@ -34,8 +36,12 @@ exports.PaymentController = {
                 forbidNonWhitelisted: true,
                 validationError: { target: false, value: false },
             });
-            if (errors.length)
-                throw new api_error_1.ApiError(400, "Invalid payment data", errors);
+            if (errors.length) {
+                // Checkout shows only the message, so name the problem with the card.
+                const cardError = errors.find(({ property }) => ["cardNumber", "expirationDate", "cardCode"].includes(property));
+                throw new api_error_1.ApiError(400, Object.values((cardError === null || cardError === void 0 ? void 0 : cardError.constraints) || {})[0] ||
+                    "Invalid payment data", errors);
+            }
             let order;
             if (orderId) {
                 order = yield orderRepository.findOne({
@@ -45,8 +51,11 @@ exports.PaymentController = {
                     throw new api_error_1.ApiError(404, "Order not found");
             }
             else {
+                if ((0, product_pricing_service_1.isWholesaler)(req.user))
+                    throw new api_error_1.ApiError(403, "Retail checkout is not available for wholesale customers");
                 // Persist the pending order and reserve stock before contacting the gateway.
-                // A declined/unknown charge can be retried/reconciled against this order ID.
+                // A declined charge undoes the order; an unknown one is reconciled against
+                // this order ID.
                 order = yield (0, order_service_1.createRetailOrder)(req.user.id, dto);
                 orderId = order.id;
             }
@@ -59,22 +68,26 @@ exports.PaymentController = {
                 expirationDate: dto.expirationDate,
                 cardCode: dto.cardCode,
                 amount: Number(order.total),
+                cartId: dto.cartId,
             });
+            if (payment.status !== payment_entity_1.PaymentStatus.COMPLETED) {
+                // No order ID: there is no order to retry, the next attempt is a checkout.
+                res.status(400).json({
+                    success: false,
+                    message: "Your payment was declined and no order was placed. Your items are still in your cart, so you can try again.",
+                });
+                return;
+            }
             const updated = yield orderRepository.findOne({
                 where: { id: order.id },
                 relations: ["items"],
             });
-            const success = payment.status === payment_entity_1.PaymentStatus.COMPLETED;
-            res
-                .status(success ? 200 : 400)
-                .json({
-                success,
+            res.status(200).json({
+                success: true,
                 order: updated,
                 orderId,
                 payment,
-                message: success
-                    ? "Payment processed successfully"
-                    : "Payment failed; retry using orderId",
+                message: "Payment processed successfully",
             });
         }
         catch (error) {
@@ -126,29 +139,45 @@ exports.PaymentController = {
                 res.status(400).json({ errors });
                 return;
             }
-            const payment = yield paymentRepository.findOne({
-                where: { id: paymentId },
-                relations: ["order"],
-            });
-            if (!payment) {
-                res.status(404).json({ message: "Payment not found" });
-                return;
-            }
             // Access is enforced on the route (staff with order:update); owning the
             // payment no longer grants refund rights.
-            const refundedPayment = yield authorize_net_service_1.AuthorizeNetService.refundTransaction(paymentId, refundDto.amount);
+            const { payment, notification } = yield authorize_net_service_1.AuthorizeNetService.refundTransaction(paymentId, refundDto.amount, (0, order_controller_1.actorDetails)(req.user));
             res.status(200).json({
                 success: true,
-                payment: refundedPayment,
+                payment,
+                notification,
                 message: "Refund processed successfully",
             });
         }
         catch (error) {
-            console.error("Refund error:", error);
-            res.status(500).json({
-                message: "Refund failed",
-                error: error.message,
+            (0, api_error_1.respondError)(res, error);
+        }
+    }),
+    // Staff report what the gateway shows for a refund without a clear answer.
+    resolveRefund: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        try {
+            const dto = (0, class_transformer_1.plainToInstance)(payment_dto_1.ResolveRefundDto, req.body);
+            const errors = yield (0, class_validator_1.validate)(dto, {
+                whitelist: true,
+                forbidUnknownValues: true,
+                validationError: { target: false },
             });
+            if (errors.length > 0) {
+                res.status(400).json({ errors });
+                return;
+            }
+            const { payment, notification } = yield authorize_net_service_1.AuthorizeNetService.resolveRefund(req.params.paymentId, dto.sent, (0, order_controller_1.actorDetails)(req.user));
+            res.status(200).json({
+                success: true,
+                payment,
+                notification,
+                message: dto.sent
+                    ? "Refund recorded"
+                    : "Refund cleared; it can be sent again",
+            });
+        }
+        catch (error) {
+            (0, api_error_1.respondError)(res, error);
         }
     }),
     getTransactionDetails: (req, res) => __awaiter(void 0, void 0, void 0, function* () {

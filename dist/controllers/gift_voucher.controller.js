@@ -21,6 +21,16 @@ const cart_service_1 = require("../services/cart.service");
 const coupon_service_1 = require("../services/coupon.service");
 const gift_voucher_service_1 = require("../services/gift-voucher.service");
 const giftVoucherRepository = data_source_1.AppDataSource.getRepository(gift_voucher_entity_1.GiftVoucher);
+// Codes are matched ignoring case at checkout, so they must be unique the same way.
+const isCodeTaken = (code, excludeId) => __awaiter(void 0, void 0, void 0, function* () {
+    const query = giftVoucherRepository
+        .createQueryBuilder("row")
+        .where("LOWER(TRIM(row.code)) = LOWER(TRIM(:code))", { code });
+    if (excludeId)
+        query.andWhere("row.id != :excludeId", { excludeId });
+    return query.getExists();
+});
+const CODE_TAKEN_MESSAGE = "A gift voucher with this code already exists";
 exports.GiftVoucherController = {
     applyGiftVoucher: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
@@ -53,7 +63,11 @@ exports.GiftVoucherController = {
             Object.assign(giftVoucherData, req.body);
             const errors = yield (0, class_validator_1.validate)(giftVoucherData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
+                return;
+            }
+            if (yield isCodeTaken(giftVoucherData.code)) {
+                res.status(409).json({ message: CODE_TAKEN_MESSAGE });
                 return;
             }
             const giftVoucher = giftVoucherRepository.create({
@@ -161,10 +175,15 @@ exports.GiftVoucherController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.code !== undefined) {
+                if (updateData.code.trim() !== giftVoucher.code &&
+                    (yield isCodeTaken(updateData.code, giftVoucher.id))) {
+                    res.status(409).json({ message: CODE_TAKEN_MESSAGE });
+                    return;
+                }
                 giftVoucher.code = updateData.code.trim();
             }
             if (updateData.fromName !== undefined) {

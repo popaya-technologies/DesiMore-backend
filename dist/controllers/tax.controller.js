@@ -18,6 +18,7 @@ const tax_dto_1 = require("../dto/tax.dto");
 const api_error_1 = require("../utils/api-error");
 const cart_service_1 = require("../services/cart.service");
 const tax_service_1 = require("../services/tax.service");
+const product_pricing_service_1 = require("../services/product-pricing.service");
 exports.TaxController = {
     // Tax for the customer's cart and the address entered at checkout.
     quote: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -36,10 +37,13 @@ exports.TaxController = {
             });
             if (!cart)
                 throw new api_error_1.ApiError(404, "Cart not found");
-            const tax = yield (0, tax_service_1.calculateTax)((0, tax_service_1.cartTaxItems)(cart), {
-                shipping: dto.shippingAddress,
-                payment: dto.paymentAddress,
-            });
+            // Wholesale requests are not taxed.
+            const tax = (0, product_pricing_service_1.isWholesaler)(req.user)
+                ? { lines: [], total: 0 }
+                : yield (0, tax_service_1.calculateTax)((0, tax_service_1.cartTaxItems)(cart), {
+                    shipping: dto.shippingAddress,
+                    payment: dto.paymentAddress,
+                });
             res.json({
                 cartId: cart.id,
                 taxes: tax.lines,

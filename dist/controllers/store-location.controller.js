@@ -14,6 +14,7 @@ const class_validator_1 = require("class-validator");
 const data_source_1 = require("../data-source");
 const store_location_entity_1 = require("../entities/store-location.entity");
 const store_location_dto_1 = require("../dto/store-location.dto");
+const api_error_1 = require("../utils/api-error");
 const storeLocationRepository = data_source_1.AppDataSource.getRepository(store_location_entity_1.StoreLocation);
 const buildResponse = (storeLocation) => {
     return {
@@ -39,7 +40,7 @@ exports.StoreLocationController = {
             Object.assign(storeLocationData, req.body);
             const errors = yield (0, class_validator_1.validate)(storeLocationData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const storeLocation = storeLocationRepository.create({
@@ -145,7 +146,7 @@ exports.StoreLocationController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.storeName !== undefined) {

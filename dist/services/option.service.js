@@ -18,6 +18,7 @@ const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
 const data_source_1 = require("../data-source");
 const option_entity_1 = require("../entities/option.entity");
+const product_option_entity_1 = require("../entities/product-option.entity");
 const option_dto_1 = require("../dto/option.dto");
 const api_error_1 = require("../utils/api-error");
 const cleanName = (name) => {
@@ -75,6 +76,34 @@ function validateOption(input, creating) {
         return dto;
     });
 }
+// Products keep a copy of the option name and of each value's name. After a
+// rename, those copies are updated so products, the store and the cart show the
+// new names without every product being saved again.
+function syncProductOptions(manager, option) {
+    return __awaiter(this, void 0, void 0, function* () {
+        const names = new Map(option.values.map((row) => [row.id, row.name]));
+        const repo = manager.getRepository(product_option_entity_1.ProductOption);
+        const rows = yield repo.find({ where: { optionId: option.id } });
+        const changed = rows.filter((row) => {
+            var _a;
+            let dirty = false;
+            if (row.name !== option.name) {
+                row.name = option.name;
+                dirty = true;
+            }
+            row.values = ((_a = row.values) !== null && _a !== void 0 ? _a : []).map((value) => {
+                const name = value.optionValueId ? names.get(value.optionValueId) : undefined;
+                if (name === undefined || name === value.value)
+                    return value;
+                dirty = true;
+                return Object.assign(Object.assign({}, value), { value: name });
+            });
+            return dirty;
+        });
+        if (changed.length)
+            yield repo.save(changed);
+    });
+}
 function optionResponse(option) {
     return Object.assign(Object.assign({}, option), { values: [...option.values].sort((a, b) => a.sortOrder - b.sortOrder) });
 }
@@ -124,7 +153,10 @@ class OptionService {
                         throw new api_error_1.ApiError(400, "Choice options require at least one value");
                     if (!choice && option.values.length)
                         throw new api_error_1.ApiError(400, "This option type requires an empty values array");
-                    return optionResponse(yield repo.save(option));
+                    const saved = yield repo.save(option);
+                    if (existing && assignments.length)
+                        yield syncProductOptions(manager, saved);
+                    return optionResponse(saved);
                 }));
             }
             catch (error) {

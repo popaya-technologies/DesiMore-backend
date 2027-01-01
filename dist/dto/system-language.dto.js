@@ -35,6 +35,7 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], CreateSystemLanguageDto.prototype, "sortOrder", void 0);
@@ -75,6 +76,7 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateSystemLanguageDto.prototype, "sortOrder", void 0);

@@ -107,7 +107,7 @@ __decorate([
     __metadata("design:type", Number)
 ], Product.prototype, "wholesaleHeight", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: "decimal", nullable: true, precision: 10, scale: 2 }),
+    (0, typeorm_1.Column)({ type: "decimal", nullable: true, precision: 11, scale: 3 }),
     __metadata("design:type", Number)
 ], Product.prototype, "wholesaleWeight", void 0);
 __decorate([
@@ -197,7 +197,7 @@ __decorate([
     __metadata("design:type", Number)
 ], Product.prototype, "unitsPerCarton", void 0);
 __decorate([
-    (0, typeorm_1.Column)({ type: "decimal", precision: 10, scale: 2, nullable: true }),
+    (0, typeorm_1.Column)({ type: "decimal", precision: 11, scale: 3, nullable: true }),
     __metadata("design:type", Number)
 ], Product.prototype, "weight", void 0);
 __decorate([

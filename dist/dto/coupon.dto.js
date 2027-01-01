@@ -33,11 +33,13 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsNumber)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(9999999999.99),
     __metadata("design:type", Number)
 ], CreateCouponDto.prototype, "discount", void 0);
 __decorate([
     (0, class_validator_1.IsNumber)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(9999999999.99),
     __metadata("design:type", Number)
 ], CreateCouponDto.prototype, "totalAmount", void 0);
 __decorate([
@@ -75,11 +77,13 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     __metadata("design:type", Number)
 ], CreateCouponDto.prototype, "usesPerCoupon", void 0);
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     __metadata("design:type", Number)
 ], CreateCouponDto.prototype, "usesPerCustomer", void 0);
 __decorate([
@@ -111,12 +115,14 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsNumber)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(9999999999.99),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateCouponDto.prototype, "discount", void 0);
 __decorate([
     (0, class_validator_1.IsNumber)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(9999999999.99),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateCouponDto.prototype, "totalAmount", void 0);
@@ -157,12 +163,14 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateCouponDto.prototype, "usesPerCoupon", void 0);
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateCouponDto.prototype, "usesPerCustomer", void 0);

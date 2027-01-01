@@ -18,6 +18,7 @@ const message_dto_1 = require("../dto/message.dto");
 const product_controller_1 = require("./product.controller");
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
+const api_error_1 = require("../utils/api-error");
 const messageRepository = data_source_1.AppDataSource.getRepository(message_entity_1.Message);
 const productRepository = data_source_1.AppDataSource.getRepository(product_entity_1.Product);
 const VALIDATION_OPTIONS = {
@@ -39,18 +40,26 @@ const resolveProducts = (productIds) => __awaiter(void 0, void 0, void 0, functi
     const missing = unique.filter((id) => !found.has(id));
     return { products, missing };
 });
+const KEY_TAKEN = "Key already exists. Use a different key.";
 exports.MessageController = {
     upsertMessage: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         try {
             const dto = (0, class_transformer_1.plainToInstance)(message_dto_1.UpsertMessageDto, req.body);
             const errors = yield (0, class_validator_1.validate)(dto, VALIDATION_OPTIONS);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const existing = yield messageRepository.findOne({
                 where: { key: dto.key },
             });
+            // Adding (POST) must not overwrite a message that already has this key;
+            // PUT keeps the replace-if-it-exists behaviour.
+            if (existing && req.method === "POST") {
+                res.status(409).json({ message: KEY_TAKEN });
+                return;
+            }
             if (existing) {
                 existing.message = dto.message;
                 yield messageRepository.save(existing);
@@ -65,6 +74,11 @@ exports.MessageController = {
             res.status(201).json(created);
         }
         catch (error) {
+            // Two saves of the same new key at once: the second answers 409, not 500.
+            if ((error === null || error === void 0 ? void 0 : error.code) === "23505" || ((_a = error === null || error === void 0 ? void 0 : error.driverError) === null || _a === void 0 ? void 0 : _a.code) === "23505") {
+                res.status(409).json({ message: KEY_TAKEN });
+                return;
+            }
             console.error(error);
             res.status(500).json({ message: "Internal server error" });
         }
@@ -79,7 +93,7 @@ exports.MessageController = {
             });
             const errors = yield (0, class_validator_1.validate)(dto, VALIDATION_OPTIONS);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const result = yield messageRepository
@@ -166,17 +180,14 @@ exports.MessageController = {
                 return;
             }
             const [products, total] = yield productRepository.findAndCount({
-                where: {
-                    messages: { id: message.id },
-                    isActive: true,
-                },
-                relations: ["categories", "brand", "stockStatus"],
+                where: Object.assign({ messages: { id: message.id }, isActive: true }, (0, product_controller_1.wholesaleViewWhere)(req)),
+                relations: ["categories", "brand", "stockStatus", "discounts"],
                 take,
                 skip,
                 order: { createdAt: "DESC" },
             });
             res.status(200).json({
-                data: products.map((product) => (0, product_controller_1.formatProductResponse)(product)),
+                data: yield (0, product_controller_1.presentProducts)(req, products),
                 meta: {
                     total,
                     page: currentPage,
@@ -197,7 +208,7 @@ exports.MessageController = {
             const dto = (0, class_transformer_1.plainToInstance)(message_dto_1.LinkProductsDto, req.body);
             const errors = yield (0, class_validator_1.validate)(dto, VALIDATION_OPTIONS);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const message = yield messageRepository.findOne({
@@ -240,7 +251,7 @@ exports.MessageController = {
             const dto = (0, class_transformer_1.plainToInstance)(message_dto_1.SetProductsDto, req.body);
             const errors = yield (0, class_validator_1.validate)(dto, VALIDATION_OPTIONS);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const message = yield messageRepository.findOne({

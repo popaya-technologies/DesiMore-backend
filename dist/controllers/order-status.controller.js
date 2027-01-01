@@ -17,6 +17,7 @@ const order_status_entity_1 = require("../entities/order-status.entity");
 const order_entity_1 = require("../entities/order.entity");
 const cancelled_order_entity_1 = require("../entities/cancelled-order.entity");
 const order_status_dto_1 = require("../dto/order-status.dto");
+const api_error_1 = require("../utils/api-error");
 class OrderStatusController {
     static createOrderStatus(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -29,7 +30,7 @@ class OrderStatusController {
                 });
                 if (errors.length) {
                     res.status(400).json({
-                        message: "Validation failed",
+                        message: (0, api_error_1.validationMessage)(errors),
                         errors: errors.flatMap((error) => { var _a; return Object.values((_a = error.constraints) !== null && _a !== void 0 ? _a : {}); }),
                     });
                     return;
@@ -197,7 +198,7 @@ class OrderStatusController {
                 });
                 if (errors.length) {
                     res.status(400).json({
-                        message: "Validation failed",
+                        message: (0, api_error_1.validationMessage)(errors),
                         errors: errors.flatMap((error) => { var _a; return Object.values((_a = error.constraints) !== null && _a !== void 0 ? _a : {}); }),
                     });
                     return;

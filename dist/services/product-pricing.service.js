@@ -9,7 +9,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.selectionKey = exports.quoteProduct = exports.effectivePrice = exports.freight = exports.roundMoney = exports.pricingContextFor = exports.resolvePricingContext = exports.loadStoreStockSettings = exports.computeInStock = exports.isWholesaler = void 0;
+exports.selectionKey = exports.quoteProduct = exports.effectivePrice = exports.retailPrice = exports.freight = exports.roundWeight = exports.roundMoney = exports.pricingContextFor = exports.resolvePricingContext = exports.loadStoreStockSettings = exports.computeInStock = exports.isSoldWholesale = exports.isWholesaler = void 0;
 const store_entity_1 = require("../entities/store.entity");
 const api_error_1 = require("../utils/api-error");
 const class_validator_1 = require("class-validator");
@@ -21,6 +21,9 @@ const isWholesaler = (user) => {
         ((_a = user === null || user === void 0 ? void 0 : user.roles) === null || _a === void 0 ? void 0 : _a.some((r) => r.name === "wholesaler"));
 };
 exports.isWholesaler = isWholesaler;
+// A product is sold wholesale only when it has a wholesale price above 0.
+const isSoldWholesale = (product) => Number(product === null || product === void 0 ? void 0 : product.wholesalePrice) > 0;
+exports.isSoldWholesale = isSoldWholesale;
 // A product whose stock is not tracked (subtractStock off) is always in stock.
 const computeInStock = (product) => product.subtractStock === false || Number(product.quantity) > 0;
 exports.computeInStock = computeInStock;
@@ -47,8 +50,7 @@ const resolvePricingContext = (manager, customerGroupId, wholesale) => __awaiter
         wholesaleGroupId: wholesale
             ? ownGroupId
             : yield (0, customer_group_service_1.findDefaultCustomerGroupId)("wholesaler", manager),
-        // Wholesale stock is always enforced.
-        allowOutOfStockCheckout: !wholesale && (yield (0, exports.loadStoreStockSettings)(manager)).stockCheckout,
+        allowOutOfStockCheckout: wholesale || (yield (0, exports.loadStoreStockSettings)(manager)).stockCheckout,
     };
 });
 exports.resolvePricingContext = resolvePricingContext;
@@ -57,6 +59,9 @@ const pricingContextFor = (manager, user) => (0, exports.resolvePricingContext)(
 exports.pricingContextFor = pricingContextFor;
 const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
 exports.roundMoney = roundMoney;
+// Weights keep up to 3 decimals.
+const roundWeight = (value) => Math.round((value + Number.EPSILON) * 1000) / 1000;
+exports.roundWeight = roundWeight;
 const freight = (value) => value >= 3500
     ? 0
     : value >= 3000
@@ -71,8 +76,13 @@ const freight = (value) => value >= 3500
                         ? 199
                         : 0;
 exports.freight = freight;
+// Retail price without customer group discounts. An empty discounted price
+// means the product has no discount; 0 means it is free.
+const retailPrice = (product) => product.discountPrice === null || product.discountPrice === undefined
+    ? product.price
+    : product.discountPrice;
+exports.retailPrice = retailPrice;
 const effectivePrice = (product, quantity, wholesale = false, customerGroupId = null, today = new Date().toISOString().slice(0, 10)) => {
-    var _a;
     const rules = (product.discounts || []).filter((d) => customerGroupId !== null &&
         d.customerGroupId === customerGroupId &&
         quantity >= d.quantity &&
@@ -86,10 +96,10 @@ const effectivePrice = (product, quantity, wholesale = false, customerGroupId = 
         ? Number(rules[0].price)
         : Number(wholesale
             ? product.wholesalePrice
-            : ((_a = product.discountPrice) !== null && _a !== void 0 ? _a : product.price));
-    if (!Number.isFinite(price) ||
-        price < 0 ||
-        (wholesale && product.wholesalePrice == null))
+            : (0, exports.retailPrice)(product));
+    if (wholesale && !(0, exports.isSoldWholesale)(product))
+        throw new api_error_1.ApiError(400, "Product is not available for wholesale");
+    if (!Number.isFinite(price) || price < 0)
         throw new api_error_1.ApiError(400, "Invalid product price");
     return price;
 };
@@ -107,13 +117,14 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
     const minimum = (_a = (wholesale ? product.wholesaleMinimumQuantity : product.minimumQuantity)) !== null && _a !== void 0 ? _a : 1;
     if (!Number.isInteger(quantity) || quantity < minimum)
         throw new api_error_1.ApiError(400, "Minimum quantity is " + minimum);
-    if (!wholesale && !allowOutOfStock && !(0, exports.computeInStock)(product))
-        throw new api_error_1.ApiError(400, "Product is out of stock");
-    const available = Number(wholesale ? product.wholesaleQuantity : product.quantity);
-    if (!allowOutOfStock &&
-        (wholesale || product.subtractStock !== false) &&
-        (!Number.isFinite(available) || quantity > available))
-        throw new api_error_1.ApiError(400, "Insufficient " + (wholesale ? "wholesale " : "") + "stock");
+    if (!allowOutOfStock) {
+        if (!(0, exports.computeInStock)(product))
+            throw new api_error_1.ApiError(400, "Product is out of stock");
+        const available = Number(product.quantity);
+        if (product.subtractStock !== false &&
+            (!Number.isFinite(available) || quantity > available))
+            throw new api_error_1.ApiError(400, "Insufficient stock");
+    }
     const options = product.options || [];
     if (new Set(selected.map((s) => s.optionId)).size !== selected.length)
         throw new api_error_1.ApiError(400, "Duplicate option selection");
@@ -161,7 +172,7 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
         });
         adjustment += priceDelta;
         weight += weightDelta;
-        snapshot.push(Object.assign(Object.assign({ optionId: option.id, name: option.name }, (choice ? { valueIds: ids, values } : { text })), { priceAdjustment: (0, exports.roundMoney)(priceDelta), weightAdjustment: (0, exports.roundMoney)(weightDelta) }));
+        snapshot.push(Object.assign(Object.assign({ optionId: option.id, name: option.name }, (choice ? { valueIds: ids, values } : { text })), { priceAdjustment: (0, exports.roundMoney)(priceDelta), weightAdjustment: (0, exports.roundWeight)(weightDelta) }));
     }
     const price = (0, exports.roundMoney)((0, exports.effectivePrice)(product, quantity, wholesale, customerGroupId) + adjustment);
     if (price < 0)
@@ -169,7 +180,7 @@ const quoteProduct = (product, quantity, selected = [], wholesale = false, custo
     return {
         price,
         selectedOptions: snapshot,
-        weight: (0, exports.roundMoney)(Number(wholesale ? product.wholesaleWeight || 0 : product.weight || 0) +
+        weight: (0, exports.roundWeight)(Number(wholesale ? product.wholesaleWeight || 0 : product.weight || 0) +
             weight),
         requiresShipping: wholesale
             ? product.wholesaleRequiresShipping !== false

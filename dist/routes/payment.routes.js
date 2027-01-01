@@ -11,6 +11,7 @@ router.get("/status/:orderId", auth_middleware_1.authenticate, payment_controlle
 router.post("/refund/:paymentId", auth_middleware_1.authenticate, 
 // Refunds are a store decision: staff with order edit access only.
 rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("order", "update"), payment_controller_1.PaymentController.refundPayment);
+router.post("/refund/:paymentId/resolve", auth_middleware_1.authenticate, rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("order", "update"), payment_controller_1.PaymentController.resolveRefund);
 router.get("/transaction/:transactionId", auth_middleware_1.authenticate, 
 // Gateway transaction details belong to the store: staff with order read access only.
 rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("order", "read"), payment_controller_1.PaymentController.getTransactionDetails);

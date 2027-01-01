@@ -33,7 +33,7 @@ var __importStar = (this && this.__importStar) || (function () {
     };
 })();
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.clearTokens = exports.setTokens = exports.COOKIE_NAMES = void 0;
+exports.clearTokens = exports.setTokens = exports.REFRESH_TOKEN_MAX_AGE_MS = exports.COOKIE_NAMES = void 0;
 const jwt_1 = require("./jwt");
 const dotenv = __importStar(require("dotenv"));
 dotenv.config();
@@ -42,9 +42,12 @@ exports.COOKIE_NAMES = {
     store: { access: "accessToken", refresh: "refreshToken" },
     admin: { access: "adminAccessToken", refresh: "adminRefreshToken" },
 };
-const setTokens = (res, userId, email, accountType = "user", scope = "store") => {
-    const accessToken = (0, jwt_1.generateAccessToken)({ userId, email, accountType, scope });
-    const refreshToken = (0, jwt_1.generateRefreshToken)({ userId, email, accountType, scope });
+// Lifetime of a refresh token and of the session behind it.
+exports.REFRESH_TOKEN_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const setTokens = (res, userId, email, accountType = "user", scope = "store", sid) => {
+    const payload = Object.assign({ userId, email, accountType, scope }, (sid ? { sid } : {}));
+    const accessToken = (0, jwt_1.generateAccessToken)(payload);
+    const refreshToken = (0, jwt_1.generateRefreshToken)(payload);
     // Set cookies
     res.cookie(exports.COOKIE_NAMES[scope].access, accessToken, {
         httpOnly: true,
@@ -57,7 +60,7 @@ const setTokens = (res, userId, email, accountType = "user", scope = "store") =>
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
         sameSite: "strict",
-        maxAge: 7 * 24 * 60 * 60 * 1000,
+        maxAge: exports.REFRESH_TOKEN_MAX_AGE_MS,
     });
     return { accessToken, refreshToken };
 };

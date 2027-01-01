@@ -16,6 +16,7 @@ class CreateParentCategoryDto {
 exports.CreateParentCategoryDto = CreateParentCategoryDto;
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     __metadata("design:type", String)
 ], CreateParentCategoryDto.prototype, "name", void 0);
 __decorate([
@@ -25,6 +26,7 @@ __decorate([
 ], CreateParentCategoryDto.prototype, "description", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], CreateParentCategoryDto.prototype, "image", void 0);
@@ -33,6 +35,7 @@ class UpdateParentCategoryDto {
 exports.UpdateParentCategoryDto = UpdateParentCategoryDto;
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateParentCategoryDto.prototype, "name", void 0);
@@ -43,6 +46,7 @@ __decorate([
 ], UpdateParentCategoryDto.prototype, "description", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateParentCategoryDto.prototype, "image", void 0);

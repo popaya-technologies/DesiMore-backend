@@ -19,6 +19,7 @@ const cart_dto_1 = require("../dto/cart.dto");
 const api_error_1 = require("../utils/api-error");
 const cart_service_1 = require("../services/cart.service");
 const product_pricing_service_1 = require("../services/product-pricing.service");
+const product_visibility_service_1 = require("../services/product-visibility.service");
 const cartType = (value) => {
     if (value === undefined || value === cart_entity_1.CartType.REGULAR)
         return cart_entity_1.CartType.REGULAR;
@@ -40,7 +41,8 @@ const validated = (type, body) => __awaiter(void 0, void 0, void 0, function* ()
 const add = (buyNow) => (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const dto = yield validated(cart_dto_1.AddToCartDto, req.body);
-        res.json(yield (0, cart_service_1.addCartItem)(req.user, dto.productId, dto.quantity, dto.selectedOptions, buyNow));
+        const cart = yield (0, cart_service_1.addCartItem)(req.user, dto.productId, dto.quantity, dto.selectedOptions, buyNow);
+        res.json(yield (0, product_visibility_service_1.cartForShopper)(req.user, cart));
     }
     catch (error) {
         (0, api_error_1.respondError)(res, error);
@@ -68,13 +70,13 @@ const mutate = (operation) => (req, res) => __awaiter(void 0, void 0, void 0, fu
                 item.quantity = dto.quantity;
             const pricing = yield (0, product_pricing_service_1.pricingContextFor)(manager, req.user);
             if (operation === "update" && dto.quantity > 0)
-                (0, cart_service_1.repriceCart)(cart, pricing);
+                (0, cart_service_1.assertItemValid)((0, cart_service_1.repriceCart)(cart, pricing), item);
             else
                 (0, cart_service_1.calculateCart)(cart, pricing.wholesaleGroupId);
             yield manager.getRepository(cart_entity_1.Cart).save(cart);
             return (0, cart_service_1.cartSummary)(cart);
         }));
-        res.json(result);
+        res.json(yield (0, product_visibility_service_1.cartForShopper)(req.user, result));
     }
     catch (error) {
         (0, api_error_1.respondError)(res, error);
@@ -86,21 +88,11 @@ exports.CartController = {
             const result = yield data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
                 const cart = yield (0, cart_service_1.loadCart)(manager, req.user.id, cartType(req.query.type));
                 // Allow the user to inspect/remove unavailable items; checkout always revalidates.
-                let validationErrors = [];
-                const pricing = yield (0, product_pricing_service_1.pricingContextFor)(manager, req.user);
-                try {
-                    (0, cart_service_1.repriceCart)(cart, pricing);
-                }
-                catch (error) {
-                    if (!(error instanceof api_error_1.ApiError))
-                        throw error;
-                    validationErrors = [error.message];
-                    (0, cart_service_1.calculateCart)(cart, pricing.wholesaleGroupId);
-                }
+                const validationErrors = (0, cart_service_1.cartProblemMessages)((0, cart_service_1.repriceCart)(cart, yield (0, product_pricing_service_1.pricingContextFor)(manager, req.user)));
                 yield manager.getRepository(cart_entity_1.Cart).save(cart);
                 return Object.assign(Object.assign({}, (0, cart_service_1.cartSummary)(cart)), { validationErrors });
             }));
-            res.json(result);
+            res.json(yield (0, product_visibility_service_1.cartForShopper)(req.user, result));
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);

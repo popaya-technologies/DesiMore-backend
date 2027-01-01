@@ -41,8 +41,8 @@ class UpdateZoneDto {
 }
 exports.UpdateZoneDto = UpdateZoneDto;
 __decorate([
+    (0, class_validator_1.ValidateIf)((_, value) => value !== undefined),
     (0, class_validator_1.IsUUID)("all", { message: "Please select a country" }),
-    (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateZoneDto.prototype, "countryId", void 0);
 __decorate([

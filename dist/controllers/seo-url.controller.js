@@ -16,6 +16,7 @@ const seo_url_dto_1 = require("../dto/seo-url.dto");
 const class_validator_1 = require("class-validator");
 const class_validator_2 = require("class-validator");
 const system_language_entity_1 = require("../entities/system-language.entity");
+const api_error_1 = require("../utils/api-error");
 const seoUrlRepository = data_source_1.AppDataSource.getRepository(seo_url_entity_1.SeoUrl);
 const duplicateMessage = (error) => {
     if ((error === null || error === void 0 ? void 0 : error.code) !== "23505")
@@ -32,7 +33,7 @@ exports.SeoUrlController = {
             Object.assign(seoUrlData, req.body);
             const errors = yield (0, class_validator_1.validate)(seoUrlData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const languageRepository = data_source_1.AppDataSource.getRepository(system_language_entity_1.SystemLanguage);
@@ -193,7 +194,7 @@ exports.SeoUrlController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.query !== undefined) {

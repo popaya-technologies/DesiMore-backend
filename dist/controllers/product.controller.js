@@ -42,13 +42,15 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.ProductController = exports.PRODUCT_SORTS = exports.formatProductResponse = void 0;
+exports.ProductController = exports.PRODUCT_SORTS = exports.wholesaleViewWhere = exports.isWholesaleView = exports.presentProducts = void 0;
 const data_source_1 = require("../data-source");
 const product_entity_1 = require("../entities/product.entity");
 const typeorm_1 = require("typeorm");
 const category_entity_1 = require("../entities/category.entity");
 const XLSX = __importStar(require("xlsx"));
 const product_service_1 = require("../services/product.service");
+const product_visibility_service_1 = require("../services/product-visibility.service");
+const product_pricing_service_1 = require("../services/product-pricing.service");
 const api_error_1 = require("../utils/api-error");
 const product_dto_1 = require("../dto/product.dto");
 const customer_group_entity_1 = require("../entities/customer-group.entity");
@@ -67,9 +69,25 @@ const splitIds = (val) => {
         .map((s) => s.trim())
         .filter((s) => s && s.toLowerCase() !== "null" && s.toLowerCase() !== "undefined");
 };
-exports.formatProductResponse = product_service_1.productResponse;
-// Storefront product responses, with SEO keywords attached.
-const presentProducts = (_req, products) => (0, product_service_1.attachProductSeoKeywords)(products.map((product) => (0, exports.formatProductResponse)(product)));
+// Product responses with SEO keywords, limited to what the caller may see.
+const presentProducts = (req, products) => __awaiter(void 0, void 0, void 0, function* () {
+    const responses = products.map((product) => (0, product_service_1.productResponse)(product));
+    return (0, product_service_1.attachProductSeoKeywords)(req.adminView ? responses : yield (0, product_visibility_service_1.productsForShopper)(req.user, responses));
+});
+exports.presentProducts = presentProducts;
+// A wholesaler browsing the store sees only products with a wholesale price, and
+// price filters and sorting use that price.
+const isWholesaleView = (req) => !req.adminView && (0, product_pricing_service_1.isWholesaler)(req.user);
+exports.isWholesaleView = isWholesaleView;
+const priceSql = (wholesale) => `CAST(product.${wholesale ? "wholesalePrice" : "price"} AS DECIMAL(10, 2))`;
+const applyWholesaleView = (query, wholesale) => (wholesale ? query.andWhere(`${priceSql(true)} > 0`) : query);
+// The same rule for repository find() calls.
+const wholesaleViewWhere = (req) => (0, exports.isWholesaleView)(req)
+    ? {
+        wholesalePrice: (0, typeorm_1.Raw)((column) => `CAST(${column} AS DECIMAL(10, 2)) > 0`),
+    }
+    : {};
+exports.wholesaleViewWhere = wholesaleViewWhere;
 // Parses the optional inStock=true|false query filter.
 const parseInStockFilter = (value) => value === "true" ? true : value === "false" ? false : undefined;
 // Product list status filter. "delete" lists soft-deleted products and is
@@ -108,7 +126,7 @@ const parseProductSort = (value) => {
 };
 // Orders an id query (alias "product") by the given sort, with id as the
 // final tie-breaker so pages stay stable.
-const applyProductSort = (query, sort) => {
+const applyProductSort = (query, sort, wholesale) => {
     switch (sort) {
         case "best_selling":
             query
@@ -133,7 +151,7 @@ const applyProductSort = (query, sort) => {
         case "price_asc":
         case "price_desc":
             query
-                .addSelect("CAST(product.price AS DECIMAL(10, 2))", "sort_key")
+                .addSelect(priceSql(wholesale), "sort_key")
                 .orderBy("sort_key", sort === "price_asc" ? "ASC" : "DESC");
             break;
         case "date_desc":
@@ -251,13 +269,19 @@ exports.ProductController = {
                 });
                 return;
             }
-            // "status" takes precedence over the older active=true filter.
-            const statusFilter = status ||
-                (active === "true" ? "active" : undefined);
+            // Shoppers always get active products. In the admin panel "status" takes
+            // precedence over the older active=true filter.
+            const statusFilter = status === "delete"
+                ? "delete"
+                : !req.adminView
+                    ? "active"
+                    : status ||
+                        (active === "true" ? "active" : undefined);
+            const wholesale = (0, exports.isWholesaleView)(req);
             // 1. First get the product IDs that match our filters
-            const baseQuery = applyProductStatus(productRepository
+            const baseQuery = applyWholesaleView(applyProductStatus(productRepository
                 .createQueryBuilder("product")
-                .select("product.id", "id"), statusFilter);
+                .select("product.id", "id"), statusFilter), wholesale);
             const min = minPrice !== undefined && minPrice !== "" ? Number(minPrice) : undefined;
             const max = maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : undefined;
             if (min !== undefined && (!Number.isFinite(min) || min < 0)) {
@@ -282,8 +306,9 @@ exports.ProductController = {
             if (q && typeof q === "string" && q.trim()) {
                 baseQuery.andWhere("product.title ILIKE :q", { q: `%${q.trim()}%` });
             }
-            // Stock status filter: a stock status id or name.
-            const requestedStockStatus = typeof stockStatusId === "string" && stockStatusId.trim()
+            // Stock status filter: a stock status id or name. Like inStock, it is
+            // ignored for wholesalers, who do not see stock.
+            const requestedStockStatus = !wholesale && typeof stockStatusId === "string" && stockStatusId.trim()
                 ? stockStatusId
                 : undefined;
             if (requestedStockStatus) {
@@ -300,25 +325,29 @@ exports.ProductController = {
                 res.status(400).json({ message: "inStock must be true or false" });
                 return;
             }
-            if (inStockFilter !== undefined)
+            if (inStockFilter !== undefined && !wholesale)
                 baseQuery.andWhere("product.inStock = :inStock", {
                     inStock: inStockFilter,
                 });
             if (min !== undefined) {
-                baseQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) >= :minPrice", { minPrice: min });
+                baseQuery.andWhere(`${priceSql(wholesale)} >= :minPrice`, {
+                    minPrice: min,
+                });
             }
             if (max !== undefined) {
-                baseQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice", { maxPrice: max });
+                baseQuery.andWhere(`${priceSql(wholesale)} <= :maxPrice`, {
+                    maxPrice: max,
+                });
             }
             // Highest price for the chosen status (ignores the price filter) so the
             // frontend can size its price slider.
             const maxPriceQuery = applyProductStatus(productRepository
                 .createQueryBuilder("product")
-                .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice"), statusFilter);
+                .select(`MAX(${priceSql(wholesale)})`, "maxPrice"), statusFilter);
             const highest = yield maxPriceQuery.getRawOne();
             const maximumPrice = (highest === null || highest === void 0 ? void 0 : highest.maxPrice) == null ? null : Number(highest.maxPrice);
             const total = yield baseQuery.getCount();
-            const productIds = (yield applyProductSort(baseQuery.clone(), sortBy)
+            const productIds = (yield applyProductSort(baseQuery.clone(), sortBy, wholesale)
                 .offset(skip)
                 .limit(take)
                 .getRawMany()).map((p) => p.id);
@@ -337,9 +366,9 @@ exports.ProductController = {
                 return;
             }
             // 3. Get complete product data, in the sorted order of the ids
-            const products = yield loadProductsInOrder(productIds, ["categories", "brand", "stockStatus"], statusFilter === "delete");
+            const products = yield loadProductsInOrder(productIds, ["categories", "brand", "stockStatus", "discounts"], statusFilter === "delete");
             // 4. Transform response to include only categoryIds
-            const response = yield presentProducts(req, products);
+            const response = yield (0, exports.presentProducts)(req, products);
             res.status(200).json({
                 data: response,
                 meta: {
@@ -363,13 +392,15 @@ exports.ProductController = {
                 where: { id: req.params.id },
                 relations: product_service_1.PRODUCT_RELATIONS,
             });
-            if (!product) {
+            if (!product ||
+                (!product.isActive && !req.adminView) ||
+                ((0, exports.isWholesaleView)(req) && !(0, product_pricing_service_1.isSoldWholesale)(product))) {
                 res.status(404).json({ message: "Product not found" });
                 return;
             }
             res
                 .status(200)
-                .json((yield presentProducts(req, [product]))[0]);
+                .json((yield (0, exports.presentProducts)(req, [product]))[0]);
         }
         catch (error) {
             console.error(error);
@@ -387,21 +418,25 @@ exports.ProductController = {
                 where: { id },
                 relations: product_service_1.PRODUCT_RELATIONS,
             });
-            if (!product) {
+            const wholesale = (0, exports.isWholesaleView)(req);
+            if (!product ||
+                (!product.isActive && !req.adminView) ||
+                (wholesale && !(0, product_pricing_service_1.isSoldWholesale)(product))) {
                 res.status(404).json({ message: "Product not found" });
                 return;
             }
             if ((_a = product.relatedProducts) === null || _a === void 0 ? void 0 : _a.length) {
                 const related = yield productRepository.find({
-                    where: {
-                        id: (0, typeorm_1.In)(product.relatedProducts.map((p) => p.id)),
-                        isActive: true,
-                    },
-                    relations: ["categories", "brand", "stockStatus"],
+                    where: Object.assign({ id: (0, typeorm_1.In)(product.relatedProducts.map((p) => p.id)), isActive: true }, (0, exports.wholesaleViewWhere)(req)),
+                    relations: ["categories", "brand", "stockStatus", "discounts"],
                     take: Math.min(Math.max(take || 10, 1), 100),
                 });
-                res.json(yield presentProducts(req, related.filter((p) => !p.dateAvailable ||
-                    p.dateAvailable <= new Date().toISOString().slice(0, 10))));
+                res.json(yield (0, exports.presentProducts)(req, related.filter((p) => {
+                    const date = wholesale
+                        ? p.wholesaleDateAvailable
+                        : p.dateAvailable;
+                    return !date || date <= new Date().toISOString().slice(0, 10);
+                })));
                 return;
             }
             const categoryIds = (product.categories || []).map((c) => c.id);
@@ -411,6 +446,7 @@ exports.ProductController = {
                 .leftJoinAndSelect("product.categories", "category")
                 .leftJoinAndSelect("product.brand", "brand")
                 .leftJoinAndSelect("product.stockStatus", "stockStatus")
+                .leftJoinAndSelect("product.discounts", "discount")
                 .where("product.id != :id", { id })
                 .andWhere("product.isActive = :active", { active: true })
                 .andWhere(new typeorm_1.Brackets((qb) => {
@@ -423,13 +459,14 @@ exports.ProductController = {
             }))
                 .distinct(true)
                 .orderBy("product.createdAt", "DESC");
+            applyWholesaleView(qb, wholesale);
             if (take && !isNaN(take) && take > 0) {
                 qb.take(take);
             }
             const related = yield qb.getMany();
             res
                 .status(200)
-                .json(yield presentProducts(req, related));
+                .json(yield (0, exports.presentProducts)(req, related));
         }
         catch (error) {
             console.error(error);
@@ -452,17 +489,19 @@ exports.ProductController = {
                 .leftJoinAndSelect("product.categories", "category")
                 .leftJoinAndSelect("product.brand", "brand")
                 .leftJoinAndSelect("product.stockStatus", "stockStatus")
+                .leftJoinAndSelect("product.discounts", "discount")
                 .where(new typeorm_1.Brackets((qb) => {
                 qb.where("product.title ILIKE :q", { q: `%${q}%` }).orWhere("product.model ILIKE :q", { q: `%${q}%` });
             }))
                 .andWhere("product.isActive = :active", { active: true });
+            applyWholesaleView(qb, (0, exports.isWholesaleView)(req));
             const [products, total] = yield qb
                 .orderBy("product.createdAt", "DESC")
                 .skip(skip)
                 .take(take)
                 .getManyAndCount();
             res.status(200).json({
-                data: yield presentProducts(req, products),
+                data: yield (0, exports.presentProducts)(req, products),
                 meta: {
                     total,
                     page: Math.max(parseInt(page, 10) || 1, 1),
@@ -677,16 +716,13 @@ exports.ProductController = {
                 return;
             }
             const [products, total] = yield productRepository.findAndCount({
-                where: {
-                    categories: { id: category.id },
-                    isActive: true,
-                },
+                where: Object.assign({ categories: { id: category.id }, isActive: true }, (0, exports.wholesaleViewWhere)(req)),
                 relations: product_service_1.PRODUCT_RELATIONS,
                 take,
                 skip,
                 order: { createdAt: "DESC" },
             });
-            const formattedProducts = yield presentProducts(req, products);
+            const formattedProducts = yield (0, exports.presentProducts)(req, products);
             res.status(200).json({
                 data: formattedProducts,
                 meta: {
@@ -743,6 +779,7 @@ exports.ProductController = {
                 res.status(404).json({ message: "Category not found" });
                 return;
             }
+            const wholesale = (0, exports.isWholesaleView)(req);
             const idQuery = productRepository
                 .createQueryBuilder("product")
                 .select("product.id", "id")
@@ -750,12 +787,13 @@ exports.ProductController = {
                 categoryId: category.id,
             })
                 .where("product.isActive = :isActive", { isActive: true });
+            applyWholesaleView(idQuery, wholesale);
             if (parsedMinPrice !== undefined)
-                idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) >= :minPrice", {
+                idQuery.andWhere(`${priceSql(wholesale)} >= :minPrice`, {
                     minPrice: parsedMinPrice,
                 });
             if (parsedMaxPrice !== undefined)
-                idQuery.andWhere("CAST(product.price AS DECIMAL(10, 2)) <= :maxPrice", {
+                idQuery.andWhere(`${priceSql(wholesale)} <= :maxPrice`, {
                     maxPrice: parsedMaxPrice,
                 });
             const [{ maxPrice: categoryMaxPrice }, total, idRows] = yield Promise.all([
@@ -764,17 +802,17 @@ exports.ProductController = {
                     .innerJoin("product.categories", "category", "category.id = :categoryId", {
                     categoryId: category.id,
                 })
-                    .select("MAX(CAST(product.price AS DECIMAL(10, 2)))", "maxPrice")
+                    .select(`MAX(${priceSql(wholesale)})`, "maxPrice")
                     .where("product.isActive = :isActive", { isActive: true })
                     .getRawOne(),
                 idQuery.getCount(),
-                applyProductSort(idQuery.clone(), sortBy)
+                applyProductSort(idQuery.clone(), sortBy, wholesale)
                     .offset(skip)
                     .limit(take)
                     .getRawMany(),
             ]);
             const products = yield loadProductsInOrder(idRows.map((row) => row.id), product_service_1.PRODUCT_RELATIONS);
-            const formattedProducts = yield presentProducts(req, products);
+            const formattedProducts = yield (0, exports.presentProducts)(req, products);
             res.status(200).json({
                 data: formattedProducts,
                 meta: {

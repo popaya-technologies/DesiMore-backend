@@ -50,3 +50,8 @@ __decorate([
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateWholesaleOrderRequestStatusDto.prototype, "adminNotes", void 0);
+__decorate([
+    (0, class_validator_1.IsBoolean)(),
+    (0, class_validator_1.IsOptional)(),
+    __metadata("design:type", Boolean)
+], UpdateWholesaleOrderRequestStatusDto.prototype, "incrementStock", void 0);

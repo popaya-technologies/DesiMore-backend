@@ -15,6 +15,7 @@ const data_source_1 = require("../data-source");
 const system_user_entity_1 = require("../entities/system-user.entity");
 const system_user_group_entity_1 = require("../entities/system-user-group.entity");
 const system_user_dto_1 = require("../dto/system-user.dto");
+const api_error_1 = require("../utils/api-error");
 const systemUserRepository = data_source_1.AppDataSource.getRepository(system_user_entity_1.SystemUser);
 const systemUserGroupRepository = data_source_1.AppDataSource.getRepository(system_user_group_entity_1.SystemUserGroup);
 const buildResponse = (user) => {
@@ -44,7 +45,7 @@ exports.SystemUserController = {
             Object.assign(systemUserData, req.body);
             const errors = yield (0, class_validator_1.validate)(systemUserData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const userGroup = yield systemUserGroupRepository.findOne({
@@ -209,7 +210,7 @@ exports.SystemUserController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (((_a = req.user) === null || _a === void 0 ? void 0 : _a.accountType) === "system-user" &&
@@ -262,6 +263,12 @@ exports.SystemUserController = {
             const username = updateData.username
                 .trim()
                 .toLowerCase();
+            // A saved username from before this rule stays valid until it is changed.
+            if (username !== systemUser.username.toLowerCase() &&
+                !system_user_dto_1.USERNAME_PATTERN.test(username)) {
+                res.status(400).json({ message: system_user_dto_1.USERNAME_MESSAGE });
+                return;
+            }
             const email = updateData.email
                 .trim()
                 .toLowerCase();

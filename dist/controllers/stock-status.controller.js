@@ -16,6 +16,7 @@ const data_source_1 = require("../data-source");
 const stock_status_entity_1 = require("../entities/stock-status.entity");
 const stock_status_dto_1 = require("../dto/stock-status.dto");
 const product_entity_1 = require("../entities/product.entity");
+const api_error_1 = require("../utils/api-error");
 class StockStatusController {
     static createStockStatus(req, res) {
         return __awaiter(this, void 0, void 0, function* () {
@@ -28,7 +29,7 @@ class StockStatusController {
                 });
                 if (errors.length) {
                     res.status(400).json({
-                        message: "Validation failed",
+                        message: (0, api_error_1.validationMessage)(errors),
                         errors: errors.flatMap((error) => { var _a; return Object.values((_a = error.constraints) !== null && _a !== void 0 ? _a : {}); }),
                     });
                     return;
@@ -138,7 +139,7 @@ class StockStatusController {
                 });
                 if (errors.length) {
                     res.status(400).json({
-                        message: "Validation failed",
+                        message: (0, api_error_1.validationMessage)(errors),
                         errors: errors.flatMap((error) => { var _a; return Object.values((_a = error.constraints) !== null && _a !== void 0 ? _a : {}); }),
                     });
                     return;

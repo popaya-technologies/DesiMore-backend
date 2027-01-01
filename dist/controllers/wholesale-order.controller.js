@@ -23,6 +23,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.WholesaleOrderController = void 0;
 const wholesale_order_service_1 = require("../services/wholesale-order.service");
 const api_error_1 = require("../utils/api-error");
+const product_pricing_service_1 = require("../services/product-pricing.service");
+const rbac_middleware_1 = require("../middlewares/rbac.middleware");
 const class_transformer_1 = require("class-transformer");
 const class_validator_1 = require("class-validator");
 const data_source_1 = require("../data-source");
@@ -73,14 +75,14 @@ const formatWholesaleRequestResponse = (request) => {
         return null;
     }
     const { items = [] } = request, rest = __rest(request, ["items"]);
-    const normalizedItems = items.map((item) => (Object.assign(Object.assign({}, item), { wholesalePrice: toNumber(item.wholesalePrice), 
-        // effectivePricePerCarton is no longer exposed
-        total: toNumber(item.total) })));
+    const normalizedItems = items.map((item) => (Object.assign(Object.assign({}, item), { wholesalePrice: toNumber(item.wholesalePrice), total: toNumber(item.total) })));
     return Object.assign(Object.assign({}, rest), { subtotal: toNumber(rest.subtotal), tax: toNumber(rest.tax), shipping: toNumber(rest.shipping), discount: toNumber(rest.discount), total: toNumber(rest.total), items: normalizedItems });
 };
 exports.WholesaleOrderController = {
     createWholesaleOrderRequest: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
+            if (!(0, product_pricing_service_1.isWholesaler)(req.user))
+                throw new api_error_1.ApiError(403, "Only wholesalers can place wholesale orders");
             res
                 .status(201)
                 .json(formatWholesaleRequestResponse(yield (0, wholesale_order_service_1.createWholesaleRequest)(req.user.id, req.body)));
@@ -184,13 +186,19 @@ exports.WholesaleOrderController = {
                 res.status(404).json({ message: "Wholesale order request not found" });
                 return;
             }
-            const canReadAll = req.user.userRole === "su" || !!getPermission(req, "read-all");
+            const canReadAll = req.user.userRole === "su" ||
+                (!(0, rbac_middleware_1.isShopper)(req.user) && !!getPermission(req, "read-all"));
             const canReadOwn = !!getPermission(req, "read") && request.userId === req.user.id;
             if (!canReadAll && !canReadOwn) {
                 res.status(403).json({ message: "Forbidden" });
                 return;
             }
-            res.status(200).json(formatWholesaleRequestResponse(request));
+            res.status(200).json(Object.assign(Object.assign({}, formatWholesaleRequestResponse(request)), (canReadAll
+                ? {
+                    stock: yield (0, wholesale_order_service_1.getWholesaleStock)(id),
+                    nextStatuses: (0, wholesale_order_service_1.wholesaleNextStatuses)(request.status),
+                }
+                : {})));
         }
         catch (error) {
             console.error("Get wholesale request error:", error);
@@ -210,7 +218,7 @@ exports.WholesaleOrderController = {
                 res.status(400).json({ errors });
                 return;
             }
-            const request = yield (0, wholesale_order_service_1.changeWholesaleStatus)(id, updateDto.status, updateDto.adminNotes);
+            const request = yield (0, wholesale_order_service_1.changeWholesaleStatus)(id, updateDto.status, updateDto.adminNotes, updateDto.incrementStock);
             res.json(formatWholesaleRequestResponse(request));
         }
         catch (error) {

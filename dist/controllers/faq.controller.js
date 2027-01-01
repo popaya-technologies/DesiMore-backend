@@ -14,6 +14,7 @@ const data_source_1 = require("../data-source");
 const faq_entity_1 = require("../entities/faq.entity");
 const faq_dto_1 = require("../dto/faq.dto");
 const class_validator_1 = require("class-validator");
+const api_error_1 = require("../utils/api-error");
 const faqRepository = data_source_1.AppDataSource.getRepository(faq_entity_1.FAQ);
 exports.FaqController = {
     createFaq: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -23,7 +24,7 @@ exports.FaqController = {
             Object.assign(faqData, req.body);
             const errors = yield (0, class_validator_1.validate)(faqData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const faq = faqRepository.create({
@@ -49,6 +50,9 @@ exports.FaqController = {
             const take = Math.max(parseInt(limit, 10) || 10, 1);
             const skip = (currentPage - 1) * take;
             const query = faqRepository.createQueryBuilder("faq");
+            if (!req.adminView) {
+                query.andWhere("faq.isActive = true");
+            }
             if (search && String(search).trim()) {
                 query.andWhere("faq.title ILIKE :search", {
                     search: `%${String(search).trim()}%`,
@@ -90,7 +94,7 @@ exports.FaqController = {
                     id: req.params.id,
                 },
             });
-            if (!faq) {
+            if (!faq || (!faq.isActive && !req.adminView)) {
                 res.status(404).json({
                     message: "FAQ not found",
                 });
@@ -122,7 +126,7 @@ exports.FaqController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.title !== undefined) {

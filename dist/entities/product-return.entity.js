@@ -11,6 +11,8 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ProductReturn = void 0;
 const typeorm_1 = require("typeorm");
+const order_entity_1 = require("./order.entity");
+const product_return_item_entity_1 = require("./product-return-item.entity");
 let ProductReturn = class ProductReturn {
 };
 exports.ProductReturn = ProductReturn;
@@ -18,6 +20,22 @@ __decorate([
     (0, typeorm_1.PrimaryGeneratedColumn)("uuid"),
     __metadata("design:type", String)
 ], ProductReturn.prototype, "id", void 0);
+__decorate([
+    (0, typeorm_1.ManyToOne)(() => order_entity_1.Order, { nullable: true, onDelete: "SET NULL" }),
+    (0, typeorm_1.JoinColumn)({ name: "linkedOrderId" }),
+    __metadata("design:type", order_entity_1.Order)
+], ProductReturn.prototype, "linkedOrder", void 0);
+__decorate([
+    (0, typeorm_1.Index)(),
+    (0, typeorm_1.Column)({ type: "uuid", nullable: true }),
+    __metadata("design:type", String)
+], ProductReturn.prototype, "linkedOrderId", void 0);
+__decorate([
+    (0, typeorm_1.OneToMany)(() => product_return_item_entity_1.ProductReturnItem, (item) => item.productReturn, {
+        cascade: true,
+    }),
+    __metadata("design:type", Array)
+], ProductReturn.prototype, "items", void 0);
 __decorate([
     (0, typeorm_1.Column)({ type: "varchar", length: 100 }),
     __metadata("design:type", String)

@@ -51,14 +51,18 @@ const class_validator_1 = require("class-validator");
 const XLSX = __importStar(require("xlsx"));
 const seo_url_entity_1 = require("../entities/seo-url.entity");
 const system_language_service_1 = require("../services/system-language.service");
+const category_seo_service_1 = require("../services/category-seo.service");
+const page_entity_1 = require("../entities/page.entity");
+const api_error_1 = require("../utils/api-error");
 const categoryRepository = data_source_1.AppDataSource.getRepository(category_entity_1.Category);
 const parentCategoryRepository = data_source_1.AppDataSource.getRepository(parent_category_entity_1.ParentCategory);
 const seoUrlRepository = data_source_1.AppDataSource.getRepository(seo_url_entity_1.SeoUrl);
 const categorySeoQuery = (id) => `category_id=${id}`;
-const syncCategorySeoUrl = (category) => __awaiter(void 0, void 0, void 0, function* () {
+const syncCategorySeoUrl = (manager, category) => __awaiter(void 0, void 0, void 0, function* () {
     if (!category.keyword)
         return;
-    const defaultLanguage = yield (0, system_language_service_1.getDefaultSystemLanguage)();
+    const seoUrlRepository = manager.getRepository(seo_url_entity_1.SeoUrl);
+    const defaultLanguage = yield (0, system_language_service_1.getDefaultSystemLanguage)(manager);
     const query = categorySeoQuery(category.id);
     const existing = yield seoUrlRepository.findOne({
         where: { query, store: "Default", languageId: defaultLanguage.id },
@@ -87,9 +91,30 @@ const syncCategorySeoUrl = (category) => __awaiter(void 0, void 0, void 0, funct
             systemLanguage: defaultLanguage,
         }));
 });
+// The category and its SEO URL are saved together: if one fails, neither is kept.
+const saveCategoryWithSeoUrl = (category) => data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+    const saved = yield manager.getRepository(category_entity_1.Category).save(category);
+    yield syncCategorySeoUrl(manager, saved);
+    return saved;
+}));
+const PAGE_KEYWORD_MESSAGE = "This SEO keyword is already used by a page";
+const isPageKeyword = (keyword) => data_source_1.AppDataSource.getRepository(page_entity_1.Page)
+    .findOne({ where: { slug: keyword } })
+    .then(Boolean);
+// Empty SEO fields become null, so validation skips them and they can be filled
+// in from the category name.
+const clearBlankSeoFields = (dto) => {
+    for (const key of ["metaTitle", "keyword"])
+        if (typeof dto[key] === "string" && !dto[key].trim())
+            dto[key] = null;
+};
 const categoryError = (res, error, fallback) => {
-    if ((error === null || error === void 0 ? void 0 : error.status) === 409 || (error === null || error === void 0 ? void 0 : error.code) === "23505") {
-        res.status(409).json({ message: error.message || "SEO keyword already exists" });
+    if ((error === null || error === void 0 ? void 0 : error.code) === "23505") {
+        res.status(409).json({ message: "This category name or SEO keyword is already in use" });
+        return;
+    }
+    if (error === null || error === void 0 ? void 0 : error.status) {
+        res.status(error.status).json({ message: error.message });
         return;
     }
     console.error(fallback, error);
@@ -122,16 +147,17 @@ const toMaybeString = (val) => {
 exports.CategoryController = {
     //Create Category (Admin only)
     createCategory: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
-        var _a, _b, _c, _d, _e, _f, _g;
+        var _a, _b, _c, _d, _e, _f, _g, _h, _j;
         try {
             const categoryRepository = data_source_1.AppDataSource.getRepository(category_entity_1.Category);
             const parentCategoryRepository = data_source_1.AppDataSource.getRepository(parent_category_entity_1.ParentCategory);
             const categoryDto = new category_dto_1.CreateCategoryDto();
             Object.assign(categoryDto, req.body);
+            clearBlankSeoFields(categoryDto);
             const errors = yield (0, class_validator_1.validate)(categoryDto);
             if (errors.length > 0) {
                 res.status(400).json({
-                    message: "Validation failed",
+                    message: (0, api_error_1.validationMessage)(errors),
                     errors,
                 });
                 return;
@@ -145,6 +171,13 @@ exports.CategoryController = {
                 res.status(409).json({
                     message: "Category with this name already exists",
                 });
+                return;
+            }
+            (_a = categoryDto.metaTitle) !== null && _a !== void 0 ? _a : (categoryDto.metaTitle = categoryDto.name);
+            (_b = categoryDto.keyword) !== null && _b !== void 0 ? _b : (categoryDto.keyword = yield (0, category_seo_service_1.generateCategoryKeyword)(categoryDto.name));
+            // A typed SEO URL must not take a storefront page's address.
+            if ((0, category_seo_service_1.isReservedKeyword)(categoryDto.keyword)) {
+                res.status(400).json({ message: category_seo_service_1.RESERVED_KEYWORD_MESSAGE });
                 return;
             }
             const existingKeyword = yield categoryRepository.findOne({
@@ -165,6 +198,10 @@ exports.CategoryController = {
                 res.status(409).json({ message: "This SEO keyword is already used by another resource" });
                 return;
             }
+            if (yield isPageKeyword(categoryDto.keyword)) {
+                res.status(409).json({ message: PAGE_KEYWORD_MESSAGE });
+                return;
+            }
             let parentCategory = null;
             if (categoryDto.parentCategoryId) {
                 parentCategory = yield parentCategoryRepository.findOne({
@@ -181,19 +218,20 @@ exports.CategoryController = {
             }
             const category = categoryRepository.create({
                 name: categoryDto.name,
-                description: (_a = categoryDto.description) !== null && _a !== void 0 ? _a : null,
-                image: (_b = categoryDto.image) !== null && _b !== void 0 ? _b : null,
-                isActive: (_c = categoryDto.isActive) !== null && _c !== void 0 ? _c : true,
-                displayOrder: (_d = categoryDto.displayOrder) !== null && _d !== void 0 ? _d : 0,
-                parentCategoryId: (_e = categoryDto.parentCategoryId) !== null && _e !== void 0 ? _e : null,
+                // Unique even when an old (renamed) category still holds this name's slug.
+                slug: yield (0, category_seo_service_1.generateCategorySlug)(categoryDto.name),
+                description: (_c = categoryDto.description) !== null && _c !== void 0 ? _c : null,
+                image: (_d = categoryDto.image) !== null && _d !== void 0 ? _d : null,
+                isActive: (_e = categoryDto.isActive) !== null && _e !== void 0 ? _e : true,
+                displayOrder: (_f = categoryDto.displayOrder) !== null && _f !== void 0 ? _f : 0,
+                parentCategoryId: (_g = categoryDto.parentCategoryId) !== null && _g !== void 0 ? _g : null,
                 metaTitle: categoryDto.metaTitle,
-                metaDescription: (_f = categoryDto.metaDescription) !== null && _f !== void 0 ? _f : null,
-                metaKeywords: (_g = categoryDto.metaKeywords) !== null && _g !== void 0 ? _g : null,
+                metaDescription: (_h = categoryDto.metaDescription) !== null && _h !== void 0 ? _h : null,
+                metaKeywords: (_j = categoryDto.metaKeywords) !== null && _j !== void 0 ? _j : null,
                 keyword: categoryDto.keyword,
                 parentCategory,
             });
-            const savedCategory = yield categoryRepository.save(category);
-            yield syncCategorySeoUrl(savedCategory);
+            const savedCategory = yield saveCategoryWithSeoUrl(category);
             const result = yield categoryRepository.findOne({
                 where: {
                     id: savedCategory.id,
@@ -341,10 +379,11 @@ exports.CategoryController = {
         }
     }),
     // Get all category names with ids (public)
-    getCategoryNames: (_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    getCategoryNames: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const categories = yield categoryRepository.find({
                 select: ["id", "name"],
+                where: req.adminView ? {} : { isActive: true },
                 order: { name: "ASC" },
             });
             res.status(200).json(categories);
@@ -354,14 +393,14 @@ exports.CategoryController = {
             res.status(500).json({ message: "Internal server error" });
         }
     }),
-    // Get Single Category with Products (Public)
+    // Get Single Category (Public). Its products come from the product routes.
     getCategoryBySlug: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const category = yield categoryRepository.findOne({
                 where: { slug: req.params.slug },
-                relations: ["products", "parentCategory"],
+                relations: ["parentCategory"],
             });
-            if (!category) {
+            if (!category || (!category.isActive && !req.adminView)) {
                 res.status(404).json({ message: "Category not found" });
                 return;
             }
@@ -374,11 +413,16 @@ exports.CategoryController = {
     }),
     getCategoryById: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
+            // A malformed id is "not found", not a database error.
+            if (!(0, class_validator_1.isUUID)(req.params.id)) {
+                res.status(404).json({ message: "Category not found" });
+                return;
+            }
             const category = yield categoryRepository.findOne({
                 where: { id: req.params.id },
-                relations: ["products", "parentCategory"],
+                relations: ["parentCategory"],
             });
-            if (!category) {
+            if (!category || (!category.isActive && !req.adminView)) {
                 res.status(404).json({ message: "Category not found" });
                 return;
             }
@@ -391,6 +435,7 @@ exports.CategoryController = {
     }),
     // Update Category (Admin only)
     updateCategory: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         try {
             const categoryRepository = data_source_1.AppDataSource.getRepository(category_entity_1.Category);
             const parentCategoryRepository = data_source_1.AppDataSource.getRepository(parent_category_entity_1.ParentCategory);
@@ -410,10 +455,11 @@ exports.CategoryController = {
             }
             const categoryDto = new category_dto_1.UpdateCategoryDto();
             Object.assign(categoryDto, req.body);
+            clearBlankSeoFields(categoryDto);
             const errors = yield (0, class_validator_1.validate)(categoryDto);
             if (errors.length > 0) {
                 res.status(400).json({
-                    message: "Validation failed",
+                    message: (0, api_error_1.validationMessage)(errors),
                     errors,
                 });
                 return;
@@ -431,6 +477,22 @@ exports.CategoryController = {
                     });
                     return;
                 }
+            }
+            // Fields left out stay unchanged. An emptied SEO URL keeps the saved one, so
+            // existing links keep working.
+            const name = (_a = categoryDto.name) !== null && _a !== void 0 ? _a : category.name;
+            if (categoryDto.metaTitle === null)
+                categoryDto.metaTitle = name;
+            if (categoryDto.keyword === null)
+                categoryDto.keyword =
+                    category.keyword || (yield (0, category_seo_service_1.generateCategoryKeyword)(name, category.id));
+            // A typed SEO URL must not take a storefront page's address.
+            if (categoryDto.keyword !== undefined &&
+                categoryDto.keyword !== null &&
+                categoryDto.keyword !== category.keyword &&
+                (0, category_seo_service_1.isReservedKeyword)(categoryDto.keyword)) {
+                res.status(400).json({ message: category_seo_service_1.RESERVED_KEYWORD_MESSAGE });
+                return;
             }
             // Check duplicate SEO keyword
             if (categoryDto.keyword !== undefined) {
@@ -452,6 +514,12 @@ exports.CategoryController = {
                     res.status(409).json({ message: "This SEO keyword is already used by another resource" });
                     return;
                 }
+            }
+            if (categoryDto.keyword !== undefined &&
+                categoryDto.keyword !== category.keyword &&
+                (yield isPageKeyword(categoryDto.keyword))) {
+                res.status(409).json({ message: PAGE_KEYWORD_MESSAGE });
+                return;
             }
             // Parent category
             if (categoryDto.parentCategoryId !== undefined) {
@@ -504,8 +572,7 @@ exports.CategoryController = {
             if (categoryDto.keyword !== undefined) {
                 category.keyword = categoryDto.keyword;
             }
-            const updatedCategory = yield categoryRepository.save(category);
-            yield syncCategorySeoUrl(updatedCategory);
+            const updatedCategory = yield saveCategoryWithSeoUrl(category);
             const result = yield categoryRepository.findOne({
                 where: {
                     id: updatedCategory.id,
@@ -537,15 +604,26 @@ exports.CategoryController = {
                 });
                 return;
             }
-            yield seoUrlRepository.delete({
-                query: categorySeoQuery(category.id),
-                store: "Default",
-                language: "English",
-            });
-            yield categoryRepository.remove(category);
+            // Removed together: if one fails, both are kept.
+            yield data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+                yield manager.getRepository(seo_url_entity_1.SeoUrl).delete({
+                    query: categorySeoQuery(category.id),
+                    store: "Default",
+                    language: "English",
+                });
+                yield manager.getRepository(category_entity_1.Category).remove(category);
+            }));
             res.status(204).send();
         }
         catch (error) {
+            // Deleted products keep their category so they can be restored. They are
+            // not in category.products, but the database still refuses the delete.
+            if ((error === null || error === void 0 ? void 0 : error.code) === "23503") {
+                res.status(409).json({
+                    message: "Cannot delete this category because deleted products still use it",
+                });
+                return;
+            }
             console.error(error);
             res.status(500).json({ message: "Internal server error" });
         }

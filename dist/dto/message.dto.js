@@ -16,10 +16,14 @@ class UpsertMessageDto {
 exports.UpsertMessageDto = UpsertMessageDto;
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.IsNotEmpty)({ message: "Key is required" }),
+    (0, class_validator_1.MaxLength)(100, { message: "Key must be 100 characters or fewer" }),
     __metadata("design:type", String)
 ], UpsertMessageDto.prototype, "key", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.IsNotEmpty)({ message: "Message is required" }),
+    (0, class_validator_1.MaxLength)(150, { message: "Message must be 150 characters or fewer" }),
     __metadata("design:type", String)
 ], UpsertMessageDto.prototype, "message", void 0);
 class LinkProductsDto {

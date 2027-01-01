@@ -286,11 +286,13 @@ const cleanRichText = (value) => (0, sanitize_html_1.default)(value, {
 });
 exports.cleanRichText = cleanRichText;
 const validateAssetUrl = (value) => {
+    // Imported catalog files can have plain spaces in their names.
+    const isLocal = typeof value === "string" && /^\/(uploads|catalog)\//.test(value);
     if (typeof value !== "string" ||
         value.length > 2048 ||
-        /[\\\s\x00-\x1f]/.test(value))
+        /[\\\s\x00-\x1f]/.test(isLocal ? value.replace(/ /g, "") : value))
         throw new api_error_1.ApiError(400, "Invalid asset URL");
-    if (/^\/(uploads|catalog)\//.test(value) &&
+    if (isLocal &&
         !value.includes("..") &&
         !/%2e|%2f|%5c/i.test(value))
         return;
@@ -322,10 +324,9 @@ const normalizeProductInput = (input) => {
             delete body[alias];
         }
     }
-    if (body.unitsPerCarton !== undefined &&
-        body.wholesaleOrderQuantity !== undefined &&
-        String(body.unitsPerCarton) !== String(body.wholesaleOrderQuantity))
-        throw new api_error_1.ApiError(400, "Box quantity aliases must agree");
+    // unitsPerCarton is the box size; the legacy field counts only when sent alone.
+    if (body.unitsPerCarton !== undefined)
+        delete body.wholesaleOrderQuantity;
     return body;
 };
 exports.normalizeProductInput = normalizeProductInput;
@@ -392,23 +393,23 @@ const validateProductInput = (input, creating) => __awaiter(void 0, void 0, void
 });
 exports.validateProductInput = validateProductInput;
 const productResponse = (product, admin = false) => {
-    var _a, _b, _c, _d, _e, _f, _g, _h;
+    var _a, _b, _c, _d, _e, _f, _g;
     if (!product)
         return null;
     const { categories = [], brand, relatedProducts = [], downloads = [], stockStatus } = product, data = __rest(product, ["categories", "brand", "relatedProducts", "downloads", "stockStatus"]);
     const orderedImages = [...(product.imageDetails || [])].sort((a, b) => Number(b.isMain) - Number(a.isMain) ||
         a.sortOrder - b.sortOrder ||
         a.id.localeCompare(b.id));
-    const result = Object.assign(Object.assign({}, data), { discountPrice: (_a = data.discountPrice) !== null && _a !== void 0 ? _a : data.price, tag: (_b = data.tag) !== null && _b !== void 0 ? _b : null, categoryIds: categories.map((c) => c.id), stockStatus: stockStatus
+    const result = Object.assign(Object.assign({}, data), { discountPrice: (0, product_pricing_service_1.retailPrice)(data), tag: (_a = data.tag) !== null && _a !== void 0 ? _a : null, categoryIds: categories.map((c) => c.id), stockStatus: stockStatus
             ? { id: stockStatus.id, name: stockStatus.name }
-            : null, brandId: (_c = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _c !== void 0 ? _c : null, manufacturerId: (_d = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _d !== void 0 ? _d : null, boxQuantity: product.unitsPerCarton, relatedProductIds: relatedProducts.map((p) => p.id), downloadIds: downloads.map((d) => d.id), downloads: downloads.map((d) => (admin ? d : { id: d.id, name: d.name })) });
+            : null, brandId: (_b = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _b !== void 0 ? _b : null, manufacturerId: (_c = brand === null || brand === void 0 ? void 0 : brand.id) !== null && _c !== void 0 ? _c : null, boxQuantity: product.unitsPerCarton, relatedProductIds: relatedProducts.map((p) => p.id), downloadIds: downloads.map((d) => d.id), downloads: downloads.map((d) => (admin ? d : { id: d.id, name: d.name })) });
     if (product.imageDetails) {
         result.imageDetails = orderedImages;
         result.images = orderedImages.map((i) => i.url);
-        result.mainImage = (_f = (_e = orderedImages.find((i) => i.isMain)) === null || _e === void 0 ? void 0 : _e.url) !== null && _f !== void 0 ? _f : null;
+        result.mainImage = (_e = (_d = orderedImages.find((i) => i.isMain)) === null || _d === void 0 ? void 0 : _d.url) !== null && _e !== void 0 ? _e : null;
     }
     else
-        result.mainImage = (_h = (_g = product.images) === null || _g === void 0 ? void 0 : _g[0]) !== null && _h !== void 0 ? _h : null;
+        result.mainImage = (_g = (_f = product.images) === null || _f === void 0 ? void 0 : _f[0]) !== null && _g !== void 0 ? _g : null;
     if (result.attributes)
         result.attributes = result.attributes.map((row) => {
             var _a, _b, _c;

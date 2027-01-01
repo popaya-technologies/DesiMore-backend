@@ -13,11 +13,35 @@ const data_source_1 = require("../data-source");
 const category_entity_1 = require("../entities/category.entity");
 const brand_entity_1 = require("../entities/brand.entity");
 const user_entity_1 = require("../entities/user.entity");
+const auth_dto_1 = require("../dto/auth.dto");
 const rbac_service_1 = require("../services/rbac.service");
 const role_permission_entity_1 = require("../entities/role-permission.entity");
 const user_role_entity_1 = require("../entities/user-role.entity");
+// Super admin details come from .env, so no credentials live in the code.
+const readAdminSeed = () => {
+    const read = (key) => {
+        var _a;
+        const value = (_a = process.env[key]) === null || _a === void 0 ? void 0 : _a.trim();
+        if (!value)
+            throw new Error(`${key} is not set in .env`);
+        return value;
+    };
+    const password = read("SEED_ADMIN_PASSWORD");
+    if (password.length < auth_dto_1.PASSWORD_MIN_LENGTH)
+        throw new Error(`SEED_ADMIN_PASSWORD must be at least ${auth_dto_1.PASSWORD_MIN_LENGTH} characters`);
+    return {
+        firstname: read("SEED_ADMIN_FIRSTNAME"),
+        lastname: read("SEED_ADMIN_LASTNAME"),
+        username: read("SEED_ADMIN_USERNAME").toLowerCase(),
+        email: read("SEED_ADMIN_EMAIL").toLowerCase(),
+        phone: read("SEED_ADMIN_PHONE"),
+        password,
+    };
+};
 function seed() {
     return __awaiter(this, void 0, void 0, function* () {
+        // Read first, so a missing setting stops the seed before it writes anything.
+        const adminSeed = readAdminSeed();
         yield data_source_1.AppDataSource.initialize();
         const rolePermissionRepository = data_source_1.AppDataSource.getRepository(role_permission_entity_1.RolePermission);
         const userRoleRepository = data_source_1.AppDataSource.getRepository(user_role_entity_1.UserRole);
@@ -232,28 +256,28 @@ function seed() {
                 yield brandRepository.save(brandRepository.create(brand));
             }
         }
-        //addmin creation
+        // Super admin ("su") account, configured by the SEED_ADMIN_* variables in .env.
         const userRepository = data_source_1.AppDataSource.getRepository(user_entity_1.User);
         let admin = yield userRepository.findOne({
-            where: { email: "poojan@popaya.in" },
+            where: { email: adminSeed.email },
         });
         if (!admin) {
             admin = new user_entity_1.User();
-            admin.firstname = "Poojan";
-            admin.lastname = "Shah";
-            admin.username = "poojan23";
-            admin.email = "poojan@popaya.in";
-            admin.phone = "+919833729922";
-            admin.userRole = "su";
-            admin.setPassword("1234567");
-            yield userRepository.save(admin);
+            admin.firstname = adminSeed.firstname;
+            admin.lastname = adminSeed.lastname;
+            admin.username = adminSeed.username;
+            admin.email = adminSeed.email;
+            admin.phone = adminSeed.phone;
+            admin.setPassword(adminSeed.password);
         }
+        // Also repairs an admin that an older version of this seed left without "su".
+        // An existing account keeps its password.
+        admin.userRole = "su";
+        yield userRepository.save(admin);
         // Assign admin role to admin user
         yield ensureUserRole(admin.id, adminRole.id);
         console.log("Database seeded successfully");
-        console.log("Admin user created:");
-        console.log(`Email: poojan@popaya.in`);
-        console.log(`Password: 1234567`);
+        console.log(`Super admin ready: ${admin.email}`);
         process.exit(0);
     });
 }

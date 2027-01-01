@@ -14,6 +14,7 @@ const data_source_1 = require("../data-source");
 const voucher_theme_entity_1 = require("../entities/voucher_theme.entity");
 const voucher_theme_dto_1 = require("../dto/voucher_theme.dto");
 const class_validator_1 = require("class-validator");
+const api_error_1 = require("../utils/api-error");
 const voucherThemeRepository = data_source_1.AppDataSource.getRepository(voucher_theme_entity_1.VoucherTheme);
 exports.VoucherThemeController = {
     createVoucherTheme: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -22,7 +23,7 @@ exports.VoucherThemeController = {
             Object.assign(voucherThemeData, req.body);
             const errors = yield (0, class_validator_1.validate)(voucherThemeData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const voucherTheme = voucherThemeRepository.create({
@@ -112,7 +113,7 @@ exports.VoucherThemeController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.name !== undefined) {

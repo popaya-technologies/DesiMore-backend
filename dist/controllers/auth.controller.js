@@ -25,16 +25,18 @@ const data_source_1 = require("../data-source");
 const user_entity_1 = require("../entities/user.entity");
 const system_user_entity_1 = require("../entities/system-user.entity");
 const auth_dto_1 = require("../dto/auth.dto");
-const jwt_1 = require("../utils/jwt");
+const crypto_1 = require("crypto");
 const email_1 = require("../utils/email");
 const helper_1 = require("../utils/helper");
+const rate_limit_middleware_1 = require("../middlewares/rate-limit.middleware");
+const session_service_1 = require("../services/session.service");
 const class_validator_1 = require("class-validator");
 const class_transformer_1 = require("class-transformer");
 const rbac_service_1 = require("../services/rbac.service");
 const typeorm_1 = require("typeorm");
 const customer_group_service_1 = require("../services/customer-group.service");
-const USERNAME_PATTERN = /^[A-Za-z0-9_]+$/;
-const isValidUsername = (value) => typeof value === "string" && USERNAME_PATTERN.test(value.trim());
+// Wrong guesses allowed per password reset code.
+const MAX_RESET_OTP_ATTEMPTS = 5;
 const userRepository = data_source_1.AppDataSource.getRepository(user_entity_1.User);
 const systemUserRepository = data_source_1.AppDataSource.getRepository(system_user_entity_1.SystemUser);
 const profileSelect = [
@@ -63,6 +65,22 @@ const firstValidationMessage = (errors) => {
     const constraints = (_a = first === null || first === void 0 ? void 0 : first.constraints) !== null && _a !== void 0 ? _a : {};
     return (_b = Object.values(constraints)[0]) !== null && _b !== void 0 ? _b : "Invalid customer data";
 };
+// Validated sign-up fields, or an error message for the client.
+const readRegistration = (body) => __awaiter(void 0, void 0, void 0, function* () {
+    const trimmed = Object.assign({}, (body !== null && body !== void 0 ? body : {}));
+    for (const key of ["username", "firstname", "lastname", "email", "phone"]) {
+        const value = trimmed[key];
+        if (typeof value === "string")
+            trimmed[key] = value.trim();
+    }
+    const dto = (0, class_transformer_1.plainToInstance)(auth_dto_1.RegisterDto, trimmed);
+    const errors = yield (0, class_validator_1.validate)(dto, { whitelist: true });
+    if (errors.length > 0)
+        return { message: firstValidationMessage(errors) };
+    dto.username = dto.username.toLowerCase();
+    dto.email = dto.email.toLowerCase();
+    return { dto };
+});
 // Case-insensitive duplicate check for username, email and phone.
 const findDuplicateField = (fields, excludeId) => __awaiter(void 0, void 0, void 0, function* () {
     const checks = [
@@ -186,7 +204,12 @@ exports.AuthController = {
             }
             if (dto.password)
                 user.setPassword(dto.password);
-            yield userRepository.save(user);
+            yield data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+                yield manager.getRepository(user_entity_1.User).save(user);
+                // A new password signs the customer out everywhere.
+                if (dto.password)
+                    yield (0, session_service_1.endAllSessions)(user.id, manager);
+            }));
             const updated = yield userRepository.findOne({
                 where: { id: user.id },
                 select: profileSelect,
@@ -200,18 +223,14 @@ exports.AuthController = {
     }),
     register: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { username, firstname, lastname, email, phone, password } = req.body;
-            if (!isValidUsername(username)) {
-                res.status(400).json({
-                    message: "Username may contain only letters, numbers, and underscores",
-                });
+            const { dto, message } = yield readRegistration(req.body);
+            if (!dto) {
+                res.status(400).json({ message });
                 return;
             }
-            const normalizedUsername = username.trim().toLowerCase();
-            const normalizedEmail = String(email !== null && email !== void 0 ? email : "").trim().toLowerCase();
             // Check if username or email already exists
             const existingUser = yield userRepository.findOne({
-                where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
+                where: [{ username: dto.username }, { email: dto.email }, { phone: dto.phone }],
             });
             if (existingUser) {
                 res.status(400).json({
@@ -225,15 +244,15 @@ exports.AuthController = {
             // Every self-registered shopper joins the "Customer" group.
             user.customerGroupId = yield (0, customer_group_service_1.getDefaultCustomerGroupId)("customer");
             user.avatar = "";
-            user.username = normalizedUsername;
-            user.firstname = firstname;
-            user.lastname = lastname;
-            user.email = normalizedEmail;
-            user.phone = phone;
-            user.setPassword(password);
+            user.username = dto.username;
+            user.firstname = dto.firstname;
+            user.lastname = dto.lastname;
+            user.email = dto.email;
+            user.phone = dto.phone;
+            user.setPassword(dto.password);
             yield userRepository.save(user);
             // Return user data without sensitive information
-            const { password: _, refreshToken } = user, userResponse = __rest(user, ["password", "refreshToken"]);
+            const { password: _, refreshToken, resetPasswordOtpAttempts } = user, userResponse = __rest(user, ["password", "refreshToken", "resetPasswordOtpAttempts"]);
             res.status(201).json(userResponse);
         }
         catch (error) {
@@ -243,18 +262,14 @@ exports.AuthController = {
     }),
     registerWholesaler: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
-            const { username, firstname, lastname, email, phone, password } = req.body;
-            if (!isValidUsername(username)) {
-                res.status(400).json({
-                    message: "Username may contain only letters, numbers, and underscores",
-                });
+            const { dto, message } = yield readRegistration(req.body);
+            if (!dto) {
+                res.status(400).json({ message });
                 return;
             }
-            const normalizedUsername = username.trim().toLowerCase();
-            const normalizedEmail = String(email !== null && email !== void 0 ? email : "").trim().toLowerCase();
             // Check if username, email, or phone already exists
             const existingUser = yield userRepository.findOne({
-                where: [{ username: normalizedUsername }, { email: normalizedEmail }, { phone }],
+                where: [{ username: dto.username }, { email: dto.email }, { phone: dto.phone }],
             });
             if (existingUser) {
                 res.status(400).json({
@@ -276,16 +291,16 @@ exports.AuthController = {
             // Every wholesaler joins the "Wholesaler" group.
             user.customerGroupId = yield (0, customer_group_service_1.getDefaultCustomerGroupId)("wholesaler");
             user.avatar = "";
-            user.username = normalizedUsername;
-            user.firstname = firstname;
-            user.lastname = lastname;
-            user.email = normalizedEmail;
-            user.phone = phone;
-            user.setPassword(password);
+            user.username = dto.username;
+            user.firstname = dto.firstname;
+            user.lastname = dto.lastname;
+            user.email = dto.email;
+            user.phone = dto.phone;
+            user.setPassword(dto.password);
             yield userRepository.save(user);
             // Link RBAC role (also syncs user.userRole)
             yield rbac_service_1.RBACService.assignRoleToUser(user.id, wholesalerRole.id);
-            const { password: _, refreshToken } = user, userResponse = __rest(user, ["password", "refreshToken"]);
+            const { password: _, refreshToken, resetPasswordOtpAttempts } = user, userResponse = __rest(user, ["password", "refreshToken", "resetPasswordOtpAttempts"]);
             res.status(201).json(userResponse);
         }
         catch (error) {
@@ -294,13 +309,11 @@ exports.AuthController = {
         }
     }),
     login: (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
-        var _a, _b, _c;
+        var _a, _b;
         // ← ADD THIS
         try {
-            const identifier = String((_b = (_a = req.body.email) !== null && _a !== void 0 ? _a : req.body.username) !== null && _b !== void 0 ? _b : "")
-                .trim()
-                .toLowerCase();
-            const password = String((_c = req.body.password) !== null && _c !== void 0 ? _c : "");
+            const identifier = (0, rate_limit_middleware_1.readLoginIdentifier)(req.body);
+            const password = String((_b = (_a = req.body) === null || _a === void 0 ? void 0 : _a.password) !== null && _b !== void 0 ? _b : "");
             // Keep email and username namespaces separate. Otherwise a customer
             // username equal to a system user's email could authenticate as either.
             const isEmailIdentifier = identifier.includes("@");
@@ -316,14 +329,12 @@ exports.AuthController = {
                     "email",
                     "phone",
                     "password",
-                    "refreshToken",
                     "avatar",
                     "userRole",
                 ],
             });
             if (user && (yield user.comparePassword(password))) {
-                const { refreshToken } = (0, helper_1.setTokens)(res, user.id, user.email, "user");
-                yield userRepository.update(user.id, { refreshToken });
+                yield (0, session_service_1.startSession)(res, user, "store");
                 res.status(200).json({
                     id: user.id,
                     firstname: user.firstname,
@@ -387,17 +398,8 @@ exports.AuthController = {
     logout: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         // ← ADD THIS
         try {
-            const { refreshToken } = req.cookies;
-            if (refreshToken) {
-                const decoded = (0, jwt_1.verifyRefreshToken)(refreshToken);
-                const user = decoded.accountType === "system-user"
-                    ? null
-                    : yield userRepository.findOne({ where: { id: decoded.userId } });
-                if (user) {
-                    yield userRepository.update(user.id, { refreshToken: null });
-                }
-            }
             (0, helper_1.clearTokens)(res);
+            yield (0, session_service_1.endSession)(req.cookies, "store");
             res.status(200).json({
                 message: "Logged out successfully",
             });
@@ -410,51 +412,16 @@ exports.AuthController = {
         }
     }),
     refreshToken: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         // ← ADD THIS
         try {
-            const { refreshToken } = req.cookies;
-            if (!refreshToken) {
-                res.status(400).json({
-                    message: "Refresh token missing",
-                });
+            const token = (_a = req.cookies) === null || _a === void 0 ? void 0 : _a[helper_1.COOKIE_NAMES.store.refresh];
+            if (!(yield (0, session_service_1.renewSession)(res, token, "store"))) {
+                res.status(401).json({ message: "Invalid refresh token" });
                 return;
             }
-            const decoded = (0, jwt_1.verifyRefreshToken)(refreshToken);
-            if ((0, jwt_1.getTokenScope)(decoded) !== "store") {
-                res.status(400).json({ message: "Invalid refresh token" });
-                return;
-            }
-            // System users are not in use for now; uncomment to restore.
-            // if (decoded.accountType === "system-user") {
-            //   const systemUser = await systemUserRepository.findOne({
-            //     where: { id: decoded.userId, isActive: true },
-            //   });
-            //
-            //   if (!systemUser) {
-            //     res.status(400).json({ message: "Invalid refresh token" });
-            //     return;
-            //   }
-            //
-            //   const tokens = setTokens(res, systemUser.id, systemUser.email, "system-user");
-            //   res.status(200).json(tokens);
-            //   return;
-            // }
-            const user = yield userRepository.findOne({
-                where: { id: decoded.userId },
-                select: ["id", "email", "refreshToken"],
-            });
-            if (!user || user.refreshToken !== refreshToken) {
-                res.status(400).json({
-                    message: "Invalid refresh token",
-                });
-                return;
-            }
-            const { accessToken, refreshToken: newRefreshToken } = (0, helper_1.setTokens)(res, user.id, user.email, "user");
-            yield userRepository.update(user.id, { refreshToken: newRefreshToken });
-            res.status(200).json({
-                accessToken,
-                refreshToken: newRefreshToken,
-            });
+            // The new tokens are only in the HTTP-only cookies.
+            res.status(200).json({ message: "Session refreshed" });
         }
         catch (error) {
             console.error(error);
@@ -464,9 +431,10 @@ exports.AuthController = {
         }
     }),
     requestPasswordReset: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         // ← ADD THIS
         try {
-            const { email } = req.body;
+            const { email } = (_a = req.body) !== null && _a !== void 0 ? _a : {};
             const emailNormalized = String(email !== null && email !== void 0 ? email : "").trim().toLowerCase();
             const user = yield userRepository
                 .createQueryBuilder("user")
@@ -480,10 +448,11 @@ exports.AuthController = {
                 });
                 return;
             }
-            const otp = Math.floor(100000 + Math.random() * 900000).toString();
+            const otp = (0, crypto_1.randomInt)(100000, 1000000).toString();
             const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
             user.resetPasswordOtp = otp;
             user.resetPasswordOtpExpiry = otpExpiry;
+            user.resetPasswordOtpAttempts = 0;
             yield userRepository.save(user);
             yield (0, email_1.sendPasswordResetOtp)(user.email, otp);
             res.status(200).json({
@@ -498,9 +467,19 @@ exports.AuthController = {
         }
     }),
     resetPassword: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+        var _a;
         // ← ADD THIS
         try {
-            const { email, otp, newPassword } = req.body;
+            const { email, otp, newPassword } = (_a = req.body) !== null && _a !== void 0 ? _a : {};
+            // Checked first, so a rejected password does not use up the code.
+            if (typeof newPassword !== "string" ||
+                newPassword.length < auth_dto_1.PASSWORD_MIN_LENGTH ||
+                newPassword.length > auth_dto_1.PASSWORD_MAX_LENGTH) {
+                res.status(400).json({
+                    message: `Password must be ${auth_dto_1.PASSWORD_MIN_LENGTH} to ${auth_dto_1.PASSWORD_MAX_LENGTH} characters`,
+                });
+                return;
+            }
             const emailNormalized = String(email !== null && email !== void 0 ? email : "").trim().toLowerCase();
             // Load hidden OTP fields (select: false) explicitly
             const user = yield userRepository
@@ -508,21 +487,28 @@ exports.AuthController = {
                 .addSelect(["user.resetPasswordOtp", "user.resetPasswordOtpExpiry"])
                 .where("LOWER(user.email) = :email", { email: emailNormalized })
                 .getOne();
-            if (!user) {
-                res.status(404).json({
-                    message: "User not found",
-                });
-                return;
-            }
             const providedOtp = String(otp !== null && otp !== void 0 ? otp : "").trim();
             const now = Date.now();
-            const expiryTime = user.resetPasswordOtpExpiry
+            const expiryTime = (user === null || user === void 0 ? void 0 : user.resetPasswordOtpExpiry)
                 ? new Date(user.resetPasswordOtpExpiry).getTime()
                 : 0;
-            if (!user.resetPasswordOtp ||
-                user.resetPasswordOtp !== providedOtp ||
-                !user.resetPasswordOtpExpiry ||
-                expiryTime < now) {
+            const hasLiveCode = Boolean(user === null || user === void 0 ? void 0 : user.resetPasswordOtp) && expiryTime >= now;
+            // Count the guess before comparing it, so parallel guesses cannot get past
+            // the limit. Unknown emails get the same reply as a wrong code.
+            const attempt = hasLiveCode
+                ? yield userRepository
+                    .createQueryBuilder()
+                    .update()
+                    .set({
+                    resetPasswordOtpAttempts: () => '"resetPasswordOtpAttempts" + 1',
+                })
+                    .where('"id" = :id AND "resetPasswordOtpAttempts" < :max', {
+                    id: user.id,
+                    max: MAX_RESET_OTP_ATTEMPTS,
+                })
+                    .execute()
+                : null;
+            if (!(attempt === null || attempt === void 0 ? void 0 : attempt.affected) || user.resetPasswordOtp !== providedOtp) {
                 res.status(400).json({
                     message: "Invalid or expired OTP",
                 });
@@ -531,8 +517,10 @@ exports.AuthController = {
             user.setPassword(newPassword);
             user.resetPasswordOtp = null;
             user.resetPasswordOtpExpiry = null;
-            user.refreshToken = null;
-            yield userRepository.save(user);
+            yield data_source_1.AppDataSource.transaction((manager) => __awaiter(void 0, void 0, void 0, function* () {
+                yield manager.getRepository(user_entity_1.User).save(user);
+                yield (0, session_service_1.endAllSessions)(user.id, manager);
+            }));
             res.status(200).json({
                 message: "Password reset successfully",
             });
@@ -811,6 +799,12 @@ exports.AuthController = {
             });
         }
         catch (error) {
+            if ((error === null || error === void 0 ? void 0 : error.code) === "23503") {
+                res.status(409).json({
+                    message: "This customer has orders or an approval request and cannot be deleted.",
+                });
+                return;
+            }
             console.error("Error deleting user:", error);
             res.status(500).json({
                 message: "Internal server error",

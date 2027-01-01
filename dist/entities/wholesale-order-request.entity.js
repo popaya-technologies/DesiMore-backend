@@ -17,6 +17,7 @@ var WholesaleOrderRequestStatus;
 (function (WholesaleOrderRequestStatus) {
     WholesaleOrderRequestStatus["PENDING"] = "pending";
     WholesaleOrderRequestStatus["APPROVED"] = "approved";
+    WholesaleOrderRequestStatus["PROCESSING"] = "processing";
     WholesaleOrderRequestStatus["REJECTED"] = "rejected";
     WholesaleOrderRequestStatus["DELIVERED"] = "delivered";
 })(WholesaleOrderRequestStatus || (exports.WholesaleOrderRequestStatus = WholesaleOrderRequestStatus = {}));

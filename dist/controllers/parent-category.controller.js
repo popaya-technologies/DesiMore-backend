@@ -16,16 +16,39 @@ const parent_category_entity_1 = require("../entities/parent-category.entity");
 const category_entity_1 = require("../entities/category.entity");
 const parent_category_dto_1 = require("../dto/parent-category.dto");
 const typeorm_1 = require("typeorm");
+const api_error_1 = require("../utils/api-error");
 const parentCategoryRepository = data_source_1.AppDataSource.getRepository(parent_category_entity_1.ParentCategory);
 const categoryRepository = data_source_1.AppDataSource.getRepository(category_entity_1.Category);
+// The only fields a request may set; anything else, such as an id, is ignored.
+const readFields = (body) => {
+    const fields = {};
+    for (const key of ["name", "description", "image"])
+        if ((body === null || body === void 0 ? void 0 : body[key]) !== undefined)
+            fields[key] = body[key];
+    return fields;
+};
+const NAME_TAKEN_MESSAGE = "A parent category with this name already exists";
+// Ignores capitals and surrounding spaces. Pass excludeId to skip the category being edited.
+const isNameTaken = (name, excludeId) => {
+    const query = parentCategoryRepository
+        .createQueryBuilder("parentCategory")
+        .where("LOWER(TRIM(parentCategory.name)) = LOWER(TRIM(:name))", { name });
+    if (excludeId)
+        query.andWhere("parentCategory.id != :excludeId", { excludeId });
+    return query.getExists();
+};
 exports.ParentCategoryController = {
     createParentCategory: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
             const dto = new parent_category_dto_1.CreateParentCategoryDto();
-            Object.assign(dto, req.body);
+            Object.assign(dto, readFields(req.body));
             const errors = yield (0, class_validator_1.validate)(dto);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
+                return;
+            }
+            if (yield isNameTaken(dto.name)) {
+                res.status(409).json({ message: NAME_TAKEN_MESSAGE });
                 return;
             }
             const parentCategory = parentCategoryRepository.create(dto);
@@ -33,6 +56,10 @@ exports.ParentCategoryController = {
             res.status(201).json(parentCategory);
         }
         catch (error) {
+            if ((error === null || error === void 0 ? void 0 : error.code) === "23505") {
+                res.status(409).json({ message: NAME_TAKEN_MESSAGE });
+                return;
+            }
             console.error(error);
             res.status(500).json({ message: "Internal server error" });
         }
@@ -60,6 +87,11 @@ exports.ParentCategoryController = {
     }),
     getParentCategoryById: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         try {
+            // A malformed id is "not found", not a database error.
+            if (!(0, class_validator_1.isUUID)(req.params.id)) {
+                res.status(404).json({ message: "Parent category not found" });
+                return;
+            }
             const parentCategory = yield parentCategoryRepository.findOne({
                 where: { id: req.params.id },
                 relations: ["categories"],
@@ -68,6 +100,8 @@ exports.ParentCategoryController = {
                 res.status(404).json({ message: "Parent category not found" });
                 return;
             }
+            if (!req.adminView)
+                parentCategory.categories = parentCategory.categories.filter((category) => category.isActive);
             res.status(200).json(parentCategory);
         }
         catch (error) {
@@ -84,7 +118,7 @@ exports.ParentCategoryController = {
                 res.status(404).json({ message: "Parent category not found" });
                 return;
             }
-            const categories = yield categoryRepository
+            const query = categoryRepository
                 .createQueryBuilder("category")
                 .innerJoin("category.products", "product")
                 .leftJoinAndSelect("category.parentCategory", "parentCategory")
@@ -93,8 +127,10 @@ exports.ParentCategoryController = {
             })
                 .distinct(true)
                 .orderBy("category.displayOrder", "ASC")
-                .addOrderBy("category.name", "ASC")
-                .getMany();
+                .addOrderBy("category.name", "ASC");
+            if (!req.adminView)
+                query.andWhere("category.isActive = true");
+            const categories = yield query.getMany();
             res.status(200).json({
                 parentCategory,
                 categories,
@@ -152,10 +188,17 @@ exports.ParentCategoryController = {
                 return;
             }
             const dto = new parent_category_dto_1.UpdateParentCategoryDto();
-            Object.assign(dto, req.body);
+            Object.assign(dto, readFields(req.body));
             const errors = yield (0, class_validator_1.validate)(dto);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
+                return;
+            }
+            // An unchanged name is always allowed, even if an older category has a similar one.
+            if (dto.name &&
+                dto.name !== parentCategory.name &&
+                (yield isNameTaken(dto.name, parentCategory.id))) {
+                res.status(409).json({ message: NAME_TAKEN_MESSAGE });
                 return;
             }
             Object.assign(parentCategory, dto);
@@ -163,6 +206,10 @@ exports.ParentCategoryController = {
             res.status(200).json(parentCategory);
         }
         catch (error) {
+            if ((error === null || error === void 0 ? void 0 : error.code) === "23505") {
+                res.status(409).json({ message: NAME_TAKEN_MESSAGE });
+                return;
+            }
             console.error(error);
             res.status(500).json({ message: "Internal server error" });
         }

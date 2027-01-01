@@ -91,6 +91,8 @@ function summary(order) {
     const fields = ["id", "orderNumber", "userId", "status", "paymentStatus", "paymentMethod", "subtotal", "tax", "shipping", "total", "createdAt", "updatedAt", "billingAddress", "shippingAddress"];
     return Object.assign(Object.assign({}, Object.fromEntries(fields.map(f => [f, order[f]]))), { user: order.user ? Object.fromEntries(userFields.map(f => { var _a; return [f, (_a = order.user[f]) !== null && _a !== void 0 ? _a : null]; })) : null });
 }
+// Guest orders have no user, so the name and email on the order are searched too.
+const billingMatches = (param) => `(CONCAT_WS(' ', o.billingAddress ->> 'firstName', o.billingAddress ->> 'lastName') ILIKE :${param} OR o.billingAddress ->> 'email' ILIKE :${param})`;
 const literalSearch = (s) => `%${s.replace(/[\\%_]/g, "\\$&")}%`;
 function buildCancelledListQuery(input) {
     const q = cancelledOrderQuery(input), qb = withCustomer(activeQuery());
@@ -99,11 +101,12 @@ function buildCancelledListQuery(input) {
             .where("o.orderNumber ILIKE :search", { search: literalSearch(q.search) })
             .orWhere("customer.fullname ILIKE :search", { search: literalSearch(q.search) })
             .orWhere("CONCAT_WS(' ', customer.firstname, customer.lastname) ILIKE :search", { search: literalSearch(q.search) })
-            .orWhere("customer.email ILIKE :search", { search: literalSearch(q.search) })));
+            .orWhere("customer.email ILIKE :search", { search: literalSearch(q.search) })
+            .orWhere(billingMatches("search"), { search: literalSearch(q.search) })));
     if (q.orderId)
         qb.andWhere("o.orderNumber ILIKE :orderId", { orderId: literalSearch(q.orderId) });
     if (q.customer)
-        qb.andWhere("(customer.fullname ILIKE :customer OR CONCAT_WS(' ', customer.firstname, customer.lastname) ILIKE :customer OR customer.email ILIKE :customer)", { customer: literalSearch(q.customer) });
+        qb.andWhere(`(customer.fullname ILIKE :customer OR CONCAT_WS(' ', customer.firstname, customer.lastname) ILIKE :customer OR customer.email ILIKE :customer OR ${billingMatches("customer")})`, { customer: literalSearch(q.customer) });
     if (q.total !== undefined)
         qb.andWhere("o.total = :total", { total: q.total });
     for (const [key, column] of [["dateAdded", "createdAt"], ["dateModified", "updatedAt"]]) {

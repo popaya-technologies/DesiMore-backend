@@ -15,6 +15,7 @@ const data_source_1 = require("../data-source");
 const system_user_group_entity_1 = require("../entities/system-user-group.entity");
 const system_user_entity_1 = require("../entities/system-user.entity");
 const system_user_group_dto_1 = require("../dto/system-user-group.dto");
+const api_error_1 = require("../utils/api-error");
 const systemUserGroupRepository = data_source_1.AppDataSource.getRepository(system_user_group_entity_1.SystemUserGroup);
 const buildResponse = (systemUserGroup) => {
     var _a, _b;
@@ -35,7 +36,7 @@ exports.SystemUserGroupController = {
             Object.assign(systemUserGroupData, req.body);
             const errors = yield (0, class_validator_1.validate)(systemUserGroupData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const name = systemUserGroupData.name.trim();
@@ -149,7 +150,7 @@ exports.SystemUserGroupController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.name !== undefined) {

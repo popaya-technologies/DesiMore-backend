@@ -17,10 +17,12 @@ class CreateCategoryDto {
 exports.CreateCategoryDto = CreateCategoryDto;
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     __metadata("design:type", String)
 ], CreateCategoryDto.prototype, "name", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], CreateCategoryDto.prototype, "slug", void 0);
@@ -31,6 +33,7 @@ __decorate([
 ], CreateCategoryDto.prototype, "description", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], CreateCategoryDto.prototype, "image", void 0);
@@ -42,6 +45,7 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], CreateCategoryDto.prototype, "displayOrder", void 0);
@@ -52,10 +56,13 @@ __decorate([
 ], CreateCategoryDto.prototype, "parentCategoryId", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
+    (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], CreateCategoryDto.prototype, "metaTitle", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], CreateCategoryDto.prototype, "metaDescription", void 0);
@@ -66,9 +73,11 @@ __decorate([
 ], CreateCategoryDto.prototype, "metaKeywords", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.Matches)(keywordRegex, {
         message: "Use lowercase letters, numbers, and hyphens without spaces",
     }),
+    (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], CreateCategoryDto.prototype, "keyword", void 0);
 class UpdateCategoryDto {
@@ -76,11 +85,13 @@ class UpdateCategoryDto {
 exports.UpdateCategoryDto = UpdateCategoryDto;
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateCategoryDto.prototype, "name", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateCategoryDto.prototype, "slug", void 0);
@@ -91,6 +102,7 @@ __decorate([
 ], UpdateCategoryDto.prototype, "description", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateCategoryDto.prototype, "image", void 0);
@@ -102,6 +114,7 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsInt)(),
     (0, class_validator_1.Min)(0),
+    (0, class_validator_1.Max)(2147483647),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateCategoryDto.prototype, "displayOrder", void 0);
@@ -112,11 +125,13 @@ __decorate([
 ], UpdateCategoryDto.prototype, "parentCategoryId", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateCategoryDto.prototype, "metaTitle", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateCategoryDto.prototype, "metaDescription", void 0);
@@ -127,6 +142,7 @@ __decorate([
 ], UpdateCategoryDto.prototype, "metaKeywords", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
+    (0, class_validator_1.MaxLength)(255),
     (0, class_validator_1.Matches)(keywordRegex, {
         message: "Use lowercase letters, numbers, and hyphens without spaces",
     }),

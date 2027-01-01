@@ -11,6 +11,7 @@ var __metadata = (this && this.__metadata) || function (k, v) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.UpdateMyReviewDto = exports.SubmitProductReviewDto = exports.UpdateReviewDto = exports.CreateReviewDto = void 0;
 const class_validator_1 = require("class-validator");
+const review_content_1 = require("../utils/review-content");
 class CreateReviewDto {
 }
 exports.CreateReviewDto = CreateReviewDto;
@@ -91,6 +92,7 @@ __decorate([
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Boolean)
 ], UpdateReviewDto.prototype, "isActive", void 0);
+// Shoppers cannot set isActive here or when editing; only an admin hides reviews.
 class SubmitProductReviewDto {
 }
 exports.SubmitProductReviewDto = SubmitProductReviewDto;
@@ -103,6 +105,7 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.IsNotEmpty)(),
+    (0, class_validator_1.MaxLength)(review_content_1.REVIEW_TEXT_MAX_LENGTH),
     __metadata("design:type", String)
 ], SubmitProductReviewDto.prototype, "text", void 0);
 __decorate([
@@ -111,11 +114,6 @@ __decorate([
     (0, class_validator_1.Max)(5),
     __metadata("design:type", Number)
 ], SubmitProductReviewDto.prototype, "rating", void 0);
-__decorate([
-    (0, class_validator_1.IsBoolean)(),
-    (0, class_validator_1.IsOptional)(),
-    __metadata("design:type", Boolean)
-], SubmitProductReviewDto.prototype, "isActive", void 0);
 // Shopper editing their own review: author, product and date stay fixed.
 class UpdateMyReviewDto {
 }
@@ -130,6 +128,7 @@ __decorate([
 __decorate([
     (0, class_validator_1.IsString)(),
     (0, class_validator_1.IsNotEmpty)(),
+    (0, class_validator_1.MaxLength)(review_content_1.REVIEW_TEXT_MAX_LENGTH),
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", String)
 ], UpdateMyReviewDto.prototype, "text", void 0);
@@ -140,8 +139,3 @@ __decorate([
     (0, class_validator_1.IsOptional)(),
     __metadata("design:type", Number)
 ], UpdateMyReviewDto.prototype, "rating", void 0);
-__decorate([
-    (0, class_validator_1.IsBoolean)(),
-    (0, class_validator_1.IsOptional)(),
-    __metadata("design:type", Boolean)
-], UpdateMyReviewDto.prototype, "isActive", void 0);

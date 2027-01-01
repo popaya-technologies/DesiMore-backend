@@ -45,10 +45,12 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sendPasswordResetOtp = exports.sendEmail = void 0;
+exports.sendPasswordResetOtp = exports.sendEmail = exports.escapeHtml = void 0;
 const nodemailer_1 = __importDefault(require("nodemailer"));
 const dotenv = __importStar(require("dotenv"));
 dotenv.config();
+const escapeHtml = (value) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+exports.escapeHtml = escapeHtml;
 const fromEmail = process.env.FROM_EMAIL || process.env.SMTP_USER;
 const smtpPort = parseInt(process.env.SMTP_PORT || "587", 10);
 const transporter = nodemailer_1.default.createTransport({

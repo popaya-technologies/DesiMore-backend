@@ -4,15 +4,16 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const auth_controller_1 = require("../controllers/auth.controller");
 const auth_middleware_1 = require("../middlewares/auth.middleware");
+const rate_limit_middleware_1 = require("../middlewares/rate-limit.middleware");
 const rbac_middleware_1 = require("../middlewares/rbac.middleware");
 const router = (0, express_1.Router)();
 router.post("/register", auth_controller_1.AuthController.register);
 // Wholesale accounts get wholesale pricing, so only staff may create them.
 router.post("/register/wholesaler", auth_middleware_1.authenticate, rbac_middleware_1.requireStaff, (0, rbac_middleware_1.checkPermission)("user", "create"), auth_controller_1.AuthController.registerWholesaler);
-router.post("/login", auth_controller_1.AuthController.login);
+router.post("/login", rate_limit_middleware_1.loginLimiter, auth_controller_1.AuthController.login);
 router.post("/logout", auth_controller_1.AuthController.logout);
 router.post("/refresh-token", auth_controller_1.AuthController.refreshToken);
-router.post("/request-password-reset", auth_controller_1.AuthController.requestPasswordReset);
+router.post("/request-password-reset", rate_limit_middleware_1.passwordResetRequestLimiter, auth_controller_1.AuthController.requestPasswordReset);
 router.post("/reset-password", auth_controller_1.AuthController.resetPassword);
 router.get("/me", auth_middleware_1.authenticate, auth_controller_1.AuthController.getMe);
 router.patch("/me", auth_middleware_1.authenticate, auth_controller_1.AuthController.updateMe);

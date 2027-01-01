@@ -89,8 +89,11 @@ exports.RBACService = {
         userRole.roleId = roleId;
         const savedUserRole = yield userRoleRepository.save(userRole);
         // Keep legacy user.userRole column in sync with the most recently assigned role
-        user.userRole = role.name;
-        yield userRepository.save(user);
+        // (super admins stay "su", which the admin login requires).
+        if (!user.isSuperAdmin()) {
+            user.userRole = role.name;
+            yield userRepository.save(user);
+        }
         return savedUserRole;
     }),
     removeRolefromUser: (userId, roleId) => __awaiter(void 0, void 0, void 0, function* () {

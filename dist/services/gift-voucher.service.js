@@ -9,7 +9,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.calculateGiftVoucher = void 0;
+exports.retakeGiftVoucher = exports.returnGiftVoucher = exports.calculateGiftVoucher = void 0;
 const gift_voucher_entity_1 = require("../entities/gift_voucher.entity");
 const api_error_1 = require("../utils/api-error");
 const product_pricing_service_1 = require("./product-pricing.service");
@@ -45,3 +45,50 @@ const calculateGiftVoucher = (manager_1, code_1, cart_1, ...args_1) => __awaiter
     };
 });
 exports.calculateGiftVoucher = calculateGiftVoucher;
+const lockOrderVoucher = (manager, order) => manager
+    .getRepository(gift_voucher_entity_1.GiftVoucher)
+    .createQueryBuilder("voucher")
+    .where("UPPER(voucher.code) = :code", {
+    code: order.giftVoucherCode.toUpperCase(),
+})
+    .setLock("pessimistic_write")
+    .getOne();
+const addToVoucher = (manager, order, amount) => __awaiter(void 0, void 0, void 0, function* () {
+    const voucher = yield lockOrderVoucher(manager, order);
+    if (!voucher)
+        return false;
+    const balance = Number(voucher.amount);
+    voucher.amount = (0, product_pricing_service_1.roundMoney)(balance + amount);
+    // Spending the last balance disables a voucher; one with balance left was
+    // disabled by an admin and stays disabled.
+    if (balance <= 0)
+        voucher.isActive = true;
+    yield manager.getRepository(gift_voucher_entity_1.GiftVoucher).save(voucher);
+    return true;
+});
+// Puts the amount an order used back on its voucher, once. The caller holds the
+// order lock and saves the order.
+const returnGiftVoucher = (manager, order) => __awaiter(void 0, void 0, void 0, function* () {
+    if (!order.giftVoucherCode || !(Number(order.giftVoucherAmount) > 0))
+        return;
+    if (order.giftVoucherReturned)
+        return;
+    if (!(yield addToVoucher(manager, order, Number(order.giftVoucherAmount))))
+        return;
+    order.giftVoucherReturned = true;
+});
+exports.returnGiftVoucher = returnGiftVoucher;
+// Takes a returned amount off the voucher again when the order is paid after all.
+const retakeGiftVoucher = (manager, order) => __awaiter(void 0, void 0, void 0, function* () {
+    if (!order.giftVoucherReturned)
+        return;
+    const used = Number(order.giftVoucherAmount);
+    const voucher = yield lockOrderVoucher(manager, order);
+    if (!(voucher === null || voucher === void 0 ? void 0 : voucher.isActive) || Number(voucher.amount) < used)
+        throw new api_error_1.ApiError(409, "The gift voucher on this order can no longer be used. Please place a new order.");
+    voucher.amount = (0, product_pricing_service_1.roundMoney)(Number(voucher.amount) - used);
+    voucher.isActive = voucher.amount > 0;
+    yield manager.getRepository(gift_voucher_entity_1.GiftVoucher).save(voucher);
+    order.giftVoucherReturned = false;
+});
+exports.retakeGiftVoucher = retakeGiftVoucher;

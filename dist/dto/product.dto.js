@@ -113,7 +113,7 @@ __decorate([
 ], OptionValueDto.prototype, "weightPrefix", void 0);
 __decorate([
     (0, class_validator_1.ValidateIf)(optional),
-    (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 2 }),
+    (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 3 }),
     (0, class_validator_1.Min)(0),
     (0, class_validator_1.Max)(99999999.99),
     __metadata("design:type", Number)
@@ -340,7 +340,7 @@ __decorate([
     __metadata("design:type", Number)
 ], CreateProductDto.prototype, "discountPrice", void 0);
 __decorate([
-    (0, class_validator_1.ValidateIf)(optional),
+    (0, class_validator_1.ValidateIf)(nullable),
     (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 2 }),
     (0, class_validator_1.Min)(0),
     (0, class_validator_1.Max)(99999999.99),
@@ -348,7 +348,7 @@ __decorate([
 ], CreateProductDto.prototype, "wholesalePrice", void 0);
 __decorate([
     (0, class_validator_1.ValidateIf)(nullable),
-    (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 2 }),
+    (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 3 }),
     (0, class_validator_1.Min)(0),
     (0, class_validator_1.Max)(99999999.99),
     __metadata("design:type", Number)
@@ -376,7 +376,7 @@ __decorate([
 ], CreateProductDto.prototype, "height", void 0);
 __decorate([
     (0, class_validator_1.ValidateIf)(nullable),
-    (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 2 }),
+    (0, class_validator_1.IsNumber)({ maxDecimalPlaces: 3 }),
     (0, class_validator_1.Min)(0),
     (0, class_validator_1.Max)(99999999.99),
     __metadata("design:type", Number)

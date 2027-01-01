@@ -57,6 +57,14 @@ __decorate([
     __metadata("design:type", Number)
 ], Payment.prototype, "amount", void 0);
 __decorate([
+    (0, typeorm_1.Column)({ type: "decimal", precision: 12, scale: 2, default: 0 }),
+    __metadata("design:type", Number)
+], Payment.prototype, "refundedAmount", void 0);
+__decorate([
+    (0, typeorm_1.Column)({ type: "jsonb", nullable: true }),
+    __metadata("design:type", Object)
+], Payment.prototype, "pendingRefund", void 0);
+__decorate([
     (0, typeorm_1.Column)({ type: "varchar", length: 3, default: "USD" }),
     __metadata("design:type", String)
 ], Payment.prototype, "currency", void 0);

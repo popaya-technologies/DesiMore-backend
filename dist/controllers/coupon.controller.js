@@ -21,6 +21,16 @@ const cart_entity_1 = require("../entities/cart.entity");
 const cart_service_1 = require("../services/cart.service");
 const coupon_service_1 = require("../services/coupon.service");
 const couponRepository = data_source_1.AppDataSource.getRepository(coupon_entity_1.Coupon);
+// Codes are matched ignoring case at checkout, so they must be unique the same way.
+const isCodeTaken = (code, excludeId) => __awaiter(void 0, void 0, void 0, function* () {
+    const query = couponRepository
+        .createQueryBuilder("row")
+        .where("LOWER(TRIM(row.code)) = LOWER(TRIM(:code))", { code });
+    if (excludeId)
+        query.andWhere("row.id != :excludeId", { excludeId });
+    return query.getExists();
+});
+const CODE_TAKEN_MESSAGE = "A coupon with this code already exists";
 exports.CouponController = {
     createCoupon: (req, res) => __awaiter(void 0, void 0, void 0, function* () {
         var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k;
@@ -29,7 +39,11 @@ exports.CouponController = {
             Object.assign(couponData, req.body);
             const errors = yield (0, class_validator_1.validate)(couponData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
+                return;
+            }
+            if (yield isCodeTaken(couponData.code)) {
+                res.status(409).json({ message: CODE_TAKEN_MESSAGE });
                 return;
             }
             const coupon = couponRepository.create({
@@ -168,13 +182,18 @@ exports.CouponController = {
             Object.assign(updateData, req.body);
             const errors = yield (0, class_validator_1.validate)(updateData);
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             if (updateData.name !== undefined) {
                 coupon.name = updateData.name.trim();
             }
             if (updateData.code !== undefined) {
+                if (updateData.code.trim() !== coupon.code &&
+                    (yield isCodeTaken(updateData.code, coupon.id))) {
+                    res.status(409).json({ message: CODE_TAKEN_MESSAGE });
+                    return;
+                }
                 coupon.code = updateData.code.trim();
             }
             if (updateData.type !== undefined) {
@@ -242,6 +261,12 @@ exports.CouponController = {
             res.status(204).send();
         }
         catch (error) {
+            if ((error === null || error === void 0 ? void 0 : error.code) === "23503") {
+                res.status(409).json({
+                    message: "This coupon has been used on orders and cannot be deleted. Disable it instead.",
+                });
+                return;
+            }
             console.error(error);
             res.status(500).json({
                 message: "Internal server error",

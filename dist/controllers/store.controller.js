@@ -60,7 +60,7 @@ exports.StoreController = {
                 },
             });
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const languageRepository = data_source_1.AppDataSource.getRepository(system_language_entity_1.SystemLanguage);
@@ -196,7 +196,7 @@ exports.StoreController = {
                 },
             });
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             let systemLanguage = store.systemLanguage;

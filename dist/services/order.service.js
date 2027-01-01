@@ -32,6 +32,7 @@ const gift_voucher_entity_1 = require("../entities/gift_voucher.entity");
 const order_status_entity_1 = require("../entities/order-status.entity");
 const gift_voucher_service_1 = require("./gift-voucher.service");
 const tax_service_1 = require("./tax.service");
+const order_status_flow_service_1 = require("./order-status-flow.service");
 const createRetailOrder = (userId, input) => __awaiter(void 0, void 0, void 0, function* () {
     const dto = (0, class_transformer_1.plainToInstance)(order_dto_1.CreateOrderDto, input);
     const errors = yield (0, class_validator_1.validate)(dto, {
@@ -158,28 +159,18 @@ const cancelRetailOrder = (id, userId) => __awaiter(void 0, void 0, void 0, func
             delete order.inventoryReservations;
             return order;
         }
-        if (![order_entity_1.OrderStatus.PENDING, order_entity_1.OrderStatus.CONFIRMED].includes(order.status) ||
+        // Customers can cancel early and unpaid orders; staff any order not sent out.
+        if (!userId)
+            (0, order_status_flow_service_1.assertCanCancel)(order, yield (0, order_status_flow_service_1.loadOrderStatuses)(manager));
+        else if (![order_entity_1.OrderStatus.PENDING, order_entity_1.OrderStatus.CONFIRMED].includes(order.status) ||
             [order_entity_1.PaymentStatus.COMPLETED, order_entity_1.PaymentStatus.PROCESSING].includes(order.paymentStatus))
             throw new api_error_1.ApiError(400, "This order cannot be cancelled; paid orders require a refund");
         yield (0, inventory_service_1.releaseInventory)(manager, order.inventoryReservations || []);
-        if (order.giftVoucherCode && Number(order.giftVoucherAmount) > 0) {
-            const voucher = yield manager
-                .getRepository(gift_voucher_entity_1.GiftVoucher)
-                .createQueryBuilder("voucher")
-                .where("UPPER(voucher.code) = :code", {
-                code: order.giftVoucherCode.toUpperCase(),
-            })
-                .setLock("pessimistic_write")
-                .getOne();
-            if (voucher) {
-                voucher.amount = (0, product_pricing_service_1.roundMoney)(Number(voucher.amount) + Number(order.giftVoucherAmount));
-                voucher.isActive = true;
-                yield manager.getRepository(gift_voucher_entity_1.GiftVoucher).save(voucher);
-            }
-        }
+        yield (0, gift_voucher_service_1.returnGiftVoucher)(manager, order);
         order.inventoryReservations = [];
         order.status = order_entity_1.OrderStatus.CANCELLED;
-        order.paymentStatus = order_entity_1.PaymentStatus.CANCELLED;
+        if (order.paymentStatus !== order_entity_1.PaymentStatus.REFUNDED)
+            order.paymentStatus = order_entity_1.PaymentStatus.CANCELLED;
         yield manager.getRepository(order_entity_1.Order).save(order);
         delete order.inventoryReservations;
         return order;

@@ -11,6 +11,8 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WishlistController = void 0;
 const cart_service_1 = require("../services/cart.service");
+const product_visibility_service_1 = require("../services/product-visibility.service");
+const product_pricing_service_1 = require("../services/product-pricing.service");
 const api_error_1 = require("../utils/api-error");
 const cart_dto_1 = require("../dto/cart.dto");
 const data_source_1 = require("../data-source");
@@ -36,7 +38,7 @@ exports.WishlistController = {
                 wishlist = wishlistRepository.create({ userId, items: [] });
                 yield wishlistRepository.save(wishlist);
             }
-            res.status(200).json(wishlist);
+            res.status(200).json(yield (0, product_visibility_service_1.wishlistForShopper)(req.user, wishlist));
         }
         catch (error) {
             console.error(error);
@@ -71,16 +73,17 @@ exports.WishlistController = {
             }
             // Check product exists
             const product = yield productRepository.findOne({
-                where: { id: dto.productId },
+                where: { id: dto.productId, isActive: true },
             });
-            if (!product) {
+            if (!product ||
+                ((0, product_pricing_service_1.isWholesaler)(req.user) && !(0, product_pricing_service_1.isSoldWholesale)(product))) {
                 res.status(404).json({ message: "Product not found" });
                 return;
             }
             // Prevent duplicates
             const exists = (_a = wishlist.items) === null || _a === void 0 ? void 0 : _a.some((i) => i.productId === dto.productId);
             if (exists) {
-                res.status(200).json(wishlist);
+                res.status(200).json(yield (0, product_visibility_service_1.wishlistForShopper)(req.user, wishlist));
                 return;
             }
             const newItem = wishlistItemRepository.create({
@@ -94,7 +97,7 @@ exports.WishlistController = {
                 where: { id: wishlist.id },
                 relations: ["items", "items.product"],
             });
-            res.status(200).json(updated);
+            res.status(200).json(yield (0, product_visibility_service_1.wishlistForShopper)(req.user, updated));
         }
         catch (error) {
             console.error(error);
@@ -125,7 +128,7 @@ exports.WishlistController = {
                 where: { id: wishlist.id },
                 relations: ["items", "items.product"],
             });
-            res.status(200).json(updated);
+            res.status(200).json(yield (0, product_visibility_service_1.wishlistForShopper)(req.user, updated));
         }
         catch (error) {
             console.error(error);
@@ -149,7 +152,7 @@ exports.WishlistController = {
                 where: { id: wishlist.id },
                 relations: ["items", "items.product"],
             });
-            res.status(200).json(updated);
+            res.status(200).json(yield (0, product_visibility_service_1.wishlistForShopper)(req.user, updated));
         }
         catch (error) {
             console.error(error);
@@ -196,7 +199,10 @@ exports.WishlistController = {
                 where: { id: wishlist.id },
                 relations: ["items", "items.product"],
             });
-            res.status(200).json({ cart: updatedCart, wishlist: updatedWishlist });
+            res.status(200).json({
+                cart: yield (0, product_visibility_service_1.cartForShopper)(req.user, updatedCart),
+                wishlist: yield (0, product_visibility_service_1.wishlistForShopper)(req.user, updatedWishlist),
+            });
         }
         catch (error) {
             (0, api_error_1.respondError)(res, error);
