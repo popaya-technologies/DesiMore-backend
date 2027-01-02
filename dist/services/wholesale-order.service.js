@@ -167,8 +167,10 @@ const changeWholesaleStatus = (id_1, status_1, adminNotes_1, ...args_1) => __awa
             request.inventoryReservations = [];
         }
         request.status = status;
+        // Hidden control characters are removed (line breaks and tabs are kept).
         if (adminNotes !== undefined)
-            request.adminNotes = adminNotes;
+            request.adminNotes =
+                adminNotes.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim() || null;
         yield repo.save(request);
         return repo.findOne({ where: { id }, relations: ["items"] });
     }));

@@ -215,7 +215,7 @@ exports.WholesaleOrderController = {
                 validationError: { target: false },
             });
             if (errors.length > 0) {
-                res.status(400).json({ errors });
+                res.status(400).json({ message: (0, api_error_1.validationMessage)(errors), errors });
                 return;
             }
             const request = yield (0, wholesale_order_service_1.changeWholesaleStatus)(id, updateDto.status, updateDto.adminNotes, updateDto.incrementStock);
