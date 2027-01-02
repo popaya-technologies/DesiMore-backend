@@ -193,7 +193,10 @@ export const changeWholesaleStatus = async (
       request.inventoryReservations = [];
     }
     request.status = status;
-    if (adminNotes !== undefined) request.adminNotes = adminNotes;
+    // Hidden control characters are removed (line breaks and tabs are kept).
+    if (adminNotes !== undefined)
+      request.adminNotes =
+        adminNotes.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim() || null;
     await repo.save(request);
     return repo.findOne({ where: { id }, relations: ["items"] });
   });

@@ -5,7 +5,7 @@ import {
   getWholesaleStock,
   wholesaleNextStatuses,
 } from "../services/wholesale-order.service";
-import { ApiError, respondError } from "../utils/api-error";
+import { validationMessage, ApiError, respondError } from "../utils/api-error";
 import { isWholesaler } from "../services/product-pricing.service";
 import { isShopper } from "../middlewares/rbac.middleware";
 import { plainToInstance } from "class-transformer";
@@ -250,7 +250,7 @@ export const WholesaleOrderController = {
       });
 
       if (errors.length > 0) {
-        res.status(400).json({ errors });
+        res.status(400).json({ message: validationMessage(errors), errors });
         return;
       }
 

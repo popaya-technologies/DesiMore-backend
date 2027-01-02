@@ -47,7 +47,11 @@ __decorate([
 ], UpdateWholesaleOrderRequestStatusDto.prototype, "status", void 0);
 __decorate([
     (0, class_validator_1.IsString)(),
-    (0, class_validator_1.IsOptional)(),
+    (0, class_validator_1.IsOptional)()
+    // Plain text only: no < or >, so no HTML tags or scripts can be stored.
+    ,
+    (0, class_validator_1.MaxLength)(500, { message: "Admin notes must be 500 characters or fewer" }),
+    (0, class_validator_1.Matches)(/^[^<>]*$/, { message: "Admin notes cannot contain < or > (no HTML or scripts)" }),
     __metadata("design:type", String)
 ], UpdateWholesaleOrderRequestStatusDto.prototype, "adminNotes", void 0);
 __decorate([
