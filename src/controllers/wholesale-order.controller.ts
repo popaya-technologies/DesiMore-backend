@@ -13,11 +13,20 @@ import { validate } from "class-validator";
 import { AppDataSource } from "../data-source";
 import { WholesaleOrderRequest } from "../entities/wholesale-order-request.entity";
 import { UpdateWholesaleOrderRequestStatusDto } from "../dto/wholesale-order.dto";
-import { Between, ILike, In } from "typeorm";
+import { Between, ILike, In, Raw } from "typeorm";
 
 const wholesaleOrderRequestRepository = AppDataSource.getRepository(
   WholesaleOrderRequest,
 );
+
+// Matches the name, email or phone inside an order's address column.
+const addressMatches = (search: string) =>
+  Raw(
+    (column) =>
+      `(CONCAT_WS(' ', ${column} ->> 'firstName', ${column} ->> 'lastName') ILIKE :search
+        OR ${column} ->> 'email' ILIKE :search OR ${column} ->> 'phone' ILIKE :search)`,
+    { search },
+  );
 
 const buildDateRange = (from?: any, to?: any) => {
   if (!from && !to) return undefined;
@@ -166,13 +175,22 @@ export const WholesaleOrderController = {
       if (dateRange) {
         where.createdAt = dateRange;
       }
-      if (typeof q === "string" && q.trim()) {
-        where.requestNumber = ILike(`%${q.trim()}%`);
-      }
+      const search =
+        typeof q === "string" && q.trim()
+          ? `%${q.trim().replace(/[\\%_]/g, "\\$&")}%`
+          : null;
 
       const [requests, total] =
         await wholesaleOrderRequestRepository.findAndCount({
-          where,
+          where: search
+            ? [
+                { ...where, requestNumber: ILike(search) },
+                { ...where, user: { fullname: ILike(search) } },
+                { ...where, user: { email: ILike(search) } },
+                { ...where, user: { phone: ILike(search) } },
+                { ...where, shippingAddress: addressMatches(search) },
+              ]
+            : where,
           relations: ["items", "user"],
           order: { createdAt: "DESC" },
           skip,

@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { EntityManager } from "typeorm";
+import { EntityManager, SelectQueryBuilder } from "typeorm";
 import { AppDataSource } from "../data-source";
 import { Category } from "../entities/category.entity";
 import { ParentCategory } from "../entities/parent-category.entity";
@@ -16,6 +16,7 @@ import {
 } from "../services/category-seo.service";
 import { Page } from "../entities/page.entity";
 import { validationMessage } from "../utils/api-error";
+import { isWholesaleView, priceSql } from "./product.controller";
 
 const categoryRepository = AppDataSource.getRepository(Category);
 const parentCategoryRepository = AppDataSource.getRepository(ParentCategory);
@@ -247,19 +248,50 @@ export const CategoryController = {
     }
   },
 
-  //Get all Categories (public)
+  // Storefront categories (public): active ones with at least one product the
+  // shopper can see, within minPrice and maxPrice when those are sent.
   getCategories: async (req: Request, res: Response) => {
     try {
-      const { search: q, page = "1", limit = "10" } = req.query;
+      const { search: q, page = "1", limit = "10", minPrice, maxPrice } = req.query;
+      const min =
+        minPrice !== undefined && minPrice !== "" ? Number(minPrice) : undefined;
+      const max =
+        maxPrice !== undefined && maxPrice !== "" ? Number(maxPrice) : undefined;
+      if (min !== undefined && (!Number.isFinite(min) || min < 0)) {
+        res.status(400).json({ message: "Invalid minPrice" });
+        return;
+      }
+      if (max !== undefined && (!Number.isFinite(max) || max < 0)) {
+        res.status(400).json({ message: "Invalid maxPrice" });
+        return;
+      }
+      if (min !== undefined && max !== undefined && min > max) {
+        res
+          .status(400)
+          .json({ message: "minPrice cannot be greater than maxPrice" });
+        return;
+      }
+
+      // The same product rules as the product lists, so the counts match them.
+      const wholesale = isWholesaleView(req);
+      const conditions = ["product.isActive = true"];
+      if (wholesale) conditions.push(`${priceSql(true)} > 0`);
+      if (min !== undefined) conditions.push(`${priceSql(wholesale)} >= :minPrice`);
+      if (max !== undefined) conditions.push(`${priceSql(wholesale)} <= :maxPrice`);
+      const joinVisibleProducts = (query: SelectQueryBuilder<Category>) =>
+        query.innerJoin("category.products", "product", conditions.join(" AND "), {
+          ...(min !== undefined && { minPrice: min }),
+          ...(max !== undefined && { maxPrice: max }),
+        });
+
       const take = Math.max(parseInt(limit as string, 10) || 10, 1);
       const skip = (Math.max(parseInt(page as string, 10) || 1, 1) - 1) * take;
 
-      const qb = categoryRepository
-        .createQueryBuilder("category")
-        .leftJoin("category.products", "product")
-        .leftJoinAndSelect("category.parentCategory", "parentCategory");
+      // The inner join leaves out categories with no matching product.
+      const qb = joinVisibleProducts(
+        categoryRepository.createQueryBuilder("category"),
+      ).leftJoinAndSelect("category.parentCategory", "parentCategory");
 
-      // The storefront exposes only active categories, including empty ones.
       qb.where("category.isActive = :isActive", { isActive: true });
       const searchTerm = typeof q === "string" ? q.trim() : "";
       // if (searchTerm) {
@@ -283,9 +315,9 @@ export const CategoryController = {
         .getManyAndCount();
 
       const productCounts = categories.length
-        ? await categoryRepository
-            .createQueryBuilder("category")
-            .leftJoin("category.products", "product")
+        ? await joinVisibleProducts(
+            categoryRepository.createQueryBuilder("category"),
+          )
             .select("category.id", "categoryId")
             .addSelect("COUNT(DISTINCT product.id)", "productCount")
             .where("category.id IN (:...categoryIds)", {

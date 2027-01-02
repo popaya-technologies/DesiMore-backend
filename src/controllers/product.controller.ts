@@ -64,7 +64,7 @@ export const presentProducts = async (req: Request, products: Product[]) => {
 export const isWholesaleView = (req: Request) =>
   !req.adminView && isWholesaler(req.user);
 
-const priceSql = (wholesale: boolean) =>
+export const priceSql = (wholesale: boolean) =>
   `CAST(product.${wholesale ? "wholesalePrice" : "price"} AS DECIMAL(10, 2))`;
 
 const applyWholesaleView = (

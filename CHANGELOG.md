@@ -2,6 +2,17 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2027-01-02
+
+### Changed
+
+- `GET /api/categories` returns only active categories with at least one active product.
+  Empty categories are no longer listed. `productCount` no longer counts inactive products,
+  and for signed-in wholesalers it counts only products with a wholesale price.
+- `GET /api/categories` accepts `minPrice` and `maxPrice`. `productCount` and `meta.total`
+  follow the price range, and categories with no product in it are left out. Wholesalers are
+  filtered by wholesale price. Invalid prices return 400.
+
 ## 2027-01-01
 
 ### Added

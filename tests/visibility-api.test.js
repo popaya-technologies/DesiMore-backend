@@ -230,6 +230,39 @@ test("inactive categories are hidden in the store and category pages list no pro
   assert.equal((await ok(admin("get", "/api/categories/" + hiddenCategory.id))).isActive, false);
 });
 
+test("the store category list has only active categories with products, counted by price", async () => {
+  const [full, , offSale] = await repo(Category).save([
+    { name: "Listed full", slug: "listed-full", isActive: true },
+    { name: "Listed empty", slug: "listed-empty", isActive: true },
+    { name: "Listed off sale", slug: "listed-off-sale", isActive: true },
+    { name: "Listed hidden", slug: "listed-hidden", isActive: false },
+  ]);
+  await addProduct({ categories: [full], price: 10, wholesalePrice: 5 });
+  await addProduct({ categories: [full], price: 30, wholesalePrice: 0 });
+  await addProduct({ categories: [full, offSale], isActive: false });
+  const removed = await addProduct({ categories: [full, offSale] });
+  await repo(Product).softDelete(removed.id);
+
+  const list = async (visitor, query = "") => {
+    const { data, meta } = await ok(visitor("get", "/api/categories?search=Listed" + query));
+    assert.equal(meta.total, data.length);
+    return data.map((row) => [row.id, row.productCount]);
+  };
+  for (const visitor of [guest, shopper, adminInStore]) {
+    assert.deepEqual(await list(visitor), [[full.id, 2]]);
+    assert.deepEqual(await list(visitor, "&minPrice=&maxPrice="), [[full.id, 2]]);
+    assert.deepEqual(await list(visitor, "&maxPrice=10"), [[full.id, 1]]);
+    assert.deepEqual(await list(visitor, "&minPrice=10&maxPrice=30"), [[full.id, 2]]);
+    assert.deepEqual(await list(visitor, "&minPrice=31"), []);
+  }
+  // Wholesalers are counted and filtered by wholesale price.
+  assert.deepEqual(await list(wholesaler), [[full.id, 1]]);
+  assert.deepEqual(await list(wholesaler, "&maxPrice=5"), [[full.id, 1]]);
+  assert.deepEqual(await list(wholesaler, "&minPrice=10"), []);
+  for (const query of ["minPrice=abc", "maxPrice=-1", "minPrice=5&maxPrice=2"])
+    assert.equal((await guest("get", "/api/categories?" + query)).status, 400);
+});
+
 test("inactive FAQs are shown only in the admin panel", async () => {
   const [shown, hidden] = await repo(FAQ).save([
     { title: "Shown", description: "A", sortOrder: 0, isActive: true },

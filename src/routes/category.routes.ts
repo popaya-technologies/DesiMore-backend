@@ -1,7 +1,7 @@
 // routes/category.routes.ts
 import { Router } from "express";
 import { CategoryController } from "../controllers/category.controller";
-import { authenticate } from "../middlewares/auth.middleware";
+import { authenticate, authenticateIfPossible } from "../middlewares/auth.middleware";
 import { adminOrStore } from "../middlewares/admin-or-store.middleware";
 import { checkPermission } from "../middlewares/rbac.middleware";
 import multer from "multer";
@@ -19,7 +19,7 @@ router.post(
   CategoryController.createCategory
 );
 
-router.get("/", CategoryController.getCategories);
+router.get("/", authenticateIfPossible, CategoryController.getCategories);
 router.get("/search", CategoryController.searchCategories);
 router.get("/all", authenticate, checkPermission("category", "read"), CategoryController.getAllCategoriesAdmin);
 router.get("/names", adminOrStore("category"), CategoryController.getCategoryNames);
