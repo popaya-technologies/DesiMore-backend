@@ -66,6 +66,14 @@ export class Order {
   @Column({ type: "decimal", precision: 12, scale: 2, default: 0 })
   shipping: number;
 
+  // The method the customer chose, e.g. "ups.03" and "UPS Ground". Null when
+  // nothing is shipped, for guest orders and for orders from before it was saved.
+  @Column({ type: "varchar", length: 50, nullable: true })
+  shippingCode: string | null;
+
+  @Column({ type: "varchar", length: 100, nullable: true })
+  shippingMethod: string | null;
+
   @Column({ type: "decimal", precision: 12, scale: 2, default: 0 })
   discount: number;
 

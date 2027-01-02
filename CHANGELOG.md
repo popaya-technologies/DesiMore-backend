@@ -2,6 +2,33 @@
 
 The changelog baseline is commit 4a57c3f. Project history prior to this commit is excluded.
 
+## 2027-01-01
+
+### Added
+
+- `node scripts/ups-rate-check.js` checks the UPS keys in `.env` by asking UPS for rates for one
+  box. It only reads prices and creates no shipment or label.
+- Orders save the shipping method the customer chose as `shippingCode` (`ups.03`) and
+  `shippingMethod` (`UPS Ground`), returned with the order. Both are `null` for guest orders,
+  orders with nothing to ship, and older orders. Run migration
+  `AddOrderShippingMethod1793577600000` before starting this version.
+
+### Changed
+
+- Retail shipping uses live UPS negotiated rates for home delivery instead of mock rates.
+  `UPS_ORIGIN_CITY`, `UPS_ORIGIN_STATE` (two letters) and `UPS_ORIGIN_ZIP` are required in
+  `.env`. Only services UPS offers for the address are returned, so there can be fewer than
+  four. Prices are kept for 15 minutes.
+- Carts over 150 lb are priced as several equal boxes. `UPS_MAX_BOX_WEIGHT` in `.env` sets a
+  lower limit.
+- Shipping quotes and checkout return 503 when UPS cannot be reached, and 400 when UPS does
+  not deliver to the address. Orders with a free shipping coupon do not need a UPS price.
+
+### Fixed
+
+- Checkout accepts only complete United States shipping addresses for carts that need
+  shipping. Before, only the shipping quote checked this.
+
 ## 2026-12-31
 
 ### Fixed

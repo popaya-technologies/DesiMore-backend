@@ -58,6 +58,7 @@ const { StockStatus } = require("../src/entities/stock-status.entity");
 const { OrderStatus } = require("../src/entities/order-status.entity");
 const { AddVoucherReturnAndRefundTracking1793232000000 } = require("../src/migrations/1793232000000-AddVoucherReturnAndRefundTracking");
 const { AddPendingRefund1793318400000 } = require("../src/migrations/1793318400000-AddPendingRefund");
+const { AddOrderShippingMethod1793577600000 } = require("../src/migrations/1793577600000-AddOrderShippingMethod");
 const { Payment } = require("../src/entities/payment.entity");
 const { OrderHistory } = require("../src/entities/cancelled-order.entity");
 const { AuthorizeNetService } = require("../src/services/authorize-net.service");
@@ -540,4 +541,71 @@ test("a coupon limited to a category works at checkout and leaves the categories
   assert.deepEqual([Number(body.order.discount), Number(body.order.total)], [5, 45]);
   const saved = await db.getRepository(Product).findOne({ where: { id: product.id }, relations: ["categories"] });
   assert.deepEqual(saved.categories.map((c) => c.id), [category.id]);
+});
+test("the shipping method migration can be reverted and run again", async () => {
+  const runner = db.createQueryRunner();
+  const columns = async () => (await runner.query(`SELECT column_name FROM information_schema.columns
+    WHERE table_name = 'orders' AND column_name IN ('shippingCode', 'shippingMethod') ORDER BY 1`)).map((c) => c.column_name);
+  const migration = new AddOrderShippingMethod1793577600000();
+  try {
+    await migration.down(runner);
+    assert.deepEqual(await columns(), []);
+    await migration.up(runner);
+    assert.deepEqual(await columns(), ["shippingCode", "shippingMethod"]);
+    // Nothing left to change means the migration matches the entity.
+    const pending = (await db.driver.createSchemaBuilder().log()).upQueries.map((q) => q.query);
+    assert.deepEqual(pending.filter((q) => /shipping(Code|Method)/.test(q)), []);
+  } finally {
+    await runner.release();
+  }
+});
+test("checkout charges the UPS price and saves the chosen method", async (t) => {
+  const originalFetch = global.fetch;
+  const ups = { up: true, calls: 0 };
+  Object.assign(process.env, { UPS_OAuth_Client_ID: "test", UPS_OAuth_Client_Secret: "test", UPS_ACCOUNT_NUMBER: "TEST01",
+    UPS_ORIGIN_CITY: "Edison", UPS_ORIGIN_STATE: "NJ", UPS_ORIGIN_ZIP: "08817" });
+  // No request reaches UPS.
+  global.fetch = async (url) => {
+    if (!ups.up) throw new TypeError("fetch failed");
+    if (url.endsWith("/oauth/token")) return new Response(JSON.stringify({ access_token: "t", expires_in: "14399" }));
+    ups.calls++;
+    return new Response(JSON.stringify({ RateResponse: { RatedShipment: [{ Service: { Code: "03" },
+      NegotiatedRateCharges: { TotalCharge: { CurrencyCode: "USD", MonetaryValue: "70.26" } } }] } }));
+  };
+  t.mock.method(console, "error", () => {});
+  const weigh = (weight) => db.getRepository(Product).update(product.id, { requiresShipping: true, weight, weightClass: "pound" });
+  t.after(async () => {
+    global.fetch = originalFetch;
+    await db.getRepository(Product).update(product.id, { requiresShipping: false, weight: null });
+  });
+  await weigh(30);
+  const before = (await myOrders()).length;
+  assert.equal((await checkout()).status, 400);
+  assert.equal((await checkout({ shippingCode: "ups.01" })).status, 400);
+  assert.equal((await checkout({ shippingCode: "ups.03", shippingAddress: { ...address, country: "CA" } })).status, 400);
+  const { status, body } = await checkout({ shippingCode: "ups.03" });
+  assert.equal(status, 200, JSON.stringify(body));
+  const saved = await getOrder(body.orderId);
+  assert.deepEqual([saved.shippingCode, saved.shippingMethod, Number(saved.shipping), Number(saved.total)],
+    ["ups.03", "UPS Ground", 70.26, 120.26]);
+  assert.equal(Number(sent.at(-1).amount), 120.26);
+  const detail = await api.get("/api/orders/admin/" + body.orderId).set("Cookie", admin);
+  assert.equal(detail.body.shippingMethod, "UPS Ground");
+  assert.equal(ups.calls, 1);
+  assert.equal(await stock(), 19);
+
+  // UPS is down: no order, no charge and no stock taken. Free shipping still works.
+  ups.up = false;
+  await weigh(31);
+  await fillCart();
+  const charges = sent.length;
+  assert.equal((await checkout({ shippingCode: "ups.03" })).status, 503);
+  assert.deepEqual([(await myOrders()).length, sent.length, await stock()], [before + 1, charges, 19]);
+  const coupons = db.getRepository(Coupon);
+  await coupons.save(coupons.create({ name: "SHIPFREE", code: "SHIPFREE", type: "Percentage", discount: 10, freeShipping: true,
+    dateStart: "2000-01-01", dateEnd: "2099-12-31", categoryIds: [], productIds: [], isActive: true }));
+  const free = await checkout({ shippingCode: "ups.03", couponCode: "SHIPFREE" });
+  assert.equal(free.status, 200, JSON.stringify(free.body));
+  const freeOrder = await getOrder(free.body.orderId);
+  assert.deepEqual([freeOrder.shippingMethod, Number(freeOrder.shipping)], ["UPS Ground", 0]);
 });

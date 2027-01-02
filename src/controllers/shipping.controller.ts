@@ -14,8 +14,9 @@ import {
   retailCartRequiresShipping,
 } from "../services/shipping.service";
 import {
-  getMockShippingQuote,
-  getMockShippingQuotes,
+  getShippingQuotes,
+  selectShippingQuote,
+  validateUsShippingAddress,
 } from "../services/shipping-quote.service";
 
 const validated = async <T extends object>(type: new () => T, body: unknown) => {
@@ -41,27 +42,10 @@ const loadRetailCart = async (req: Request, cartId: string) => {
   return cart;
 };
 
-const validateUsShippingAddress = (address: ShippingQuoteDto["shippingAddress"]) => {
-  const required = [
-    address.firstName,
-    address.lastName,
-    address.email,
-    address.phone,
-    address.address,
-    address.city,
-    address.state,
-    address.country,
-    address.zipCode,
-  ];
-  if (required.some((value) => !String(value || "").trim()))
-    throw new ApiError(400, "Shipping address is incomplete");
-  if (address.country.trim().toUpperCase() !== "US")
-    throw new ApiError(400, "Mock UPS shipping is currently available only in the United States");
-  if (!/^\d{5}(?:-\d{4})?$/.test(address.zipCode.trim()))
-    throw new ApiError(400, "Invalid United States ZIP code");
-};
-
-const quoteResponse = async (cart: Cart) => {
+const quoteResponse = async (
+  cart: Cart,
+  address: ShippingQuoteDto["shippingAddress"],
+) => {
   const shippingRequired = retailCartRequiresShipping(cart);
   const weight = calculateRetailShippingWeight(cart, await loadWeightClassValues());
   if (shippingRequired && weight <= 0)
@@ -71,7 +55,7 @@ const quoteResponse = async (cart: Cart) => {
     shippingRequired,
     weight,
     unit: "lb",
-    shippingMethods: shippingRequired ? getMockShippingQuotes(weight) : [],
+    shippingMethods: shippingRequired ? await getShippingQuotes(weight, address) : [],
   };
 };
 
@@ -80,7 +64,9 @@ export const ShippingController = {
     try {
       const dto = await validated(ShippingQuoteDto, req.body);
       validateUsShippingAddress(dto.shippingAddress);
-      res.json(await quoteResponse(await loadRetailCart(req, dto.cartId)));
+      res.json(
+        await quoteResponse(await loadRetailCart(req, dto.cartId), dto.shippingAddress),
+      );
     } catch (error) {
       respondError(res, error);
     }
@@ -90,10 +76,10 @@ export const ShippingController = {
       const dto = await validated(SelectShippingDto, req.body);
       validateUsShippingAddress(dto.shippingAddress);
       const cart = await loadRetailCart(req, dto.cartId);
-      const result = await quoteResponse(cart);
+      const result = await quoteResponse(cart, dto.shippingAddress);
       res.json({
         ...result,
-        selectedShippingMethod: getMockShippingQuote(result.weight, dto.shippingCode),
+        selectedShippingMethod: selectShippingQuote(result.shippingMethods, dto.shippingCode),
       });
     } catch (error) {
       respondError(res, error);

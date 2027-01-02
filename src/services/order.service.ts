@@ -17,7 +17,12 @@ import {
   loadWeightClassValues,
   retailCartRequiresShipping,
 } from "./shipping.service";
-import { getMockShippingQuote } from "./shipping-quote.service";
+import {
+  getShippingQuotes,
+  selectShippingQuote,
+  shippingMethodName,
+  validateUsShippingAddress,
+} from "./shipping-quote.service";
 import { calculateCoupon } from "./coupon.service";
 import { CouponUsage } from "../entities/coupon-usage.entity";
 import { GiftVoucher } from "../entities/gift_voucher.entity";
@@ -25,6 +30,32 @@ import { OrderStatus as OrderStatusSetting } from "../entities/order-status.enti
 import { calculateGiftVoucher, returnGiftVoucher } from "./gift-voucher.service";
 import { calculateTax, cartTaxItems } from "./tax.service";
 import { assertCanCancel, loadOrderStatuses } from "./order-status-flow.service";
+
+/** Asks UPS for the cart's shipping price before the order transaction starts, so a
+ * slow reply does not hold stock locks. A failure is returned, not thrown, because
+ * an order with a free shipping coupon does not need the price. */
+const quoteCartShipping = async (userId: string, dto: CreateOrderDto) => {
+  const cart = await AppDataSource.getRepository(Cart).findOne({
+    where: dto.cartId
+      ? { id: dto.cartId, userId }
+      : { userId, type: CartType.REGULAR },
+    relations: cartRelations,
+  });
+  if (!cart?.items?.length || !retailCartRequiresShipping(cart)) return null;
+  validateUsShippingAddress(dto.shippingAddress);
+  if (!dto.shippingCode) throw new ApiError(400, "A shipping method is required");
+  const weight = calculateRetailShippingWeight(cart, await loadWeightClassValues());
+  if (weight <= 0)
+    throw new ApiError(400, "Shipping weight is unavailable for this cart");
+  try {
+    const quotes = await getShippingQuotes(weight, dto.shippingAddress);
+    return { weight, price: selectShippingQuote(quotes, dto.shippingCode).price };
+  } catch (error) {
+    // A method or address UPS does not serve is refused even when shipping is free.
+    if (error instanceof ApiError && error.status === 400) throw error;
+    return { weight, error };
+  }
+};
 
 export const createRetailOrder = async (userId: string, input: any) => {
   const dto = plainToInstance(CreateOrderDto, input);
@@ -35,6 +66,7 @@ export const createRetailOrder = async (userId: string, input: any) => {
   });
   if (errors.length || !dto.shippingAddress)
     throw new ApiError(400, "Invalid order data", errors);
+  const shippingQuote = await quoteCartShipping(userId, dto);
   return AppDataSource.transaction(async (manager) => {
     const user = await manager
       .getRepository(User)
@@ -121,9 +153,18 @@ export const createRetailOrder = async (userId: string, input: any) => {
     );
     if (shippingRequired && shippingWeight <= 0)
       throw new ApiError(400, "Shipping weight is unavailable for this cart");
-    order.shipping = shippingRequired && !coupon?.freeShipping
-      ? getMockShippingQuote(shippingWeight, dto.shippingCode).price
-      : 0;
+    order.shipping = 0;
+    order.shippingCode = shippingRequired ? dto.shippingCode : null;
+    order.shippingMethod = shippingRequired
+      ? shippingMethodName(dto.shippingCode)
+      : null;
+    if (shippingRequired && !coupon?.freeShipping) {
+      // The cart was changed in another tab while UPS was being asked.
+      if (shippingQuote?.weight !== shippingWeight)
+        throw new ApiError(409, "Your cart has changed. Please check shipping again");
+      if (shippingQuote.error) throw shippingQuote.error;
+      order.shipping = shippingQuote.price;
+    }
     order.total = roundMoney(
       Math.max(
         0,
